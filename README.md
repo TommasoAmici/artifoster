@@ -68,7 +68,9 @@ ARTIFACTS_URL=https://artifacts.artifoster.example.com
 Both hosts point at the same server. In production Laravel trusts `APP_URL` and
 its subdomains, so an `artifacts.` subdomain works without extra host config; a
 completely different domain must be added to the trusted hosts in `src/app.rs`.
-Local development already uses two origins (`localhost` and `127.0.0.1`).
+Local development already uses two origins (`localhost` and `127.0.0.1`). The
+app refuses to start when the two URLs share a host: cookies ignore ports, so a
+same-host setup would let any published artifact read the console session.
 
 Artifacts are stored in the database as files, up to 5 MB and 200 files each. A
 `PUT /api/artifacts/{slug}` creates the artifact or publishes a new version when
@@ -140,24 +142,26 @@ its SQLite database and logs in the `/app/storage` volume:
 ```sh
 mise run docker-build
 docker run --detach --name artifoster --publish 8000:8000 \
-  --env APP_KEY="$(docker run --rm artifoster key:generate --show)" \
-  --env APP_URL=https://artifoster.example.com \
-  --env ARTIFACTS_URL=https://artifacts.artifoster.example.com \
+  --env-file .env.production \
   --volume artifoster-storage:/app/storage \
   --restart unless-stopped \
   artifoster
 ```
 
-A named volume is initialized with the right ownership. For a bind mount, make
-the host directory writable by uid `10001`, the image's `artifoster` user.
+Put `APP_KEY`, `APP_URL`, and `ARTIFACTS_URL` in `.env.production` rather than on
+the command line: `docker inspect` and shell history expose `--env` values.
+Generate `APP_KEY` once and reuse it; a new key makes existing encrypted data
+unreadable. `APP_URL` and `ARTIFACTS_URL` must use different hosts in production,
+and passkeys require HTTPS. If you start the file from `.env.example`, change
+`APP_ENV` to `production`, set `APP_DEBUG=false`, and replace the local URLs.
 
-Generate `APP_KEY` once and reuse it: a new key makes existing encrypted data
-unreadable. `APP_URL` and `ARTIFACTS_URL` must be separate origins in production,
-and passkeys require HTTPS on both. The image already sets `APP_ENV=production`,
-`APP_DEBUG=false`, and the SQLite database defaults; any other setting from
-`.env.example` can be passed with `--env` or an env file. If you start an env file
-from `.env.example`, change `APP_ENV` to `production`, keep `APP_DEBUG=false`, and
-replace the local URLs.
+The image sets `APP_ENV=production`, `APP_DEBUG=false`, `SESSION_DRIVER=database`,
+and the SQLite defaults. Database sessions matter: the passkey login state can
+exceed the 4 KB browser cookie limit. If you put a reverse proxy in front of the
+container, set `TRUSTED_PROXIES` to the proxy's IPs or CIDRs (for example
+`TRUSTED_PROXIES=10.0.0.0/8`). Otherwise every request looks like it came from the
+proxy and the per-IP throttles collapse into one global bucket. Never use `*`
+unless the proxy overwrites `X-Forwarded-For` itself.
 
 The entrypoint applies pending migrations (`migrate --force`) before serving.
 When several replicas share a database, set `RUN_MIGRATIONS=false` and run
