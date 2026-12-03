@@ -1,0 +1,47 @@
+[settings]
+task.run_auto_install = false
+
+[tools]
+rust = "1.100.1"
+node = "26.14.0"
+"github:laravel/cli-releases" = "0.4.1"
+
+[tasks.setup]
+description = "Install frontend dependencies and create the SQLite database"
+run = ["npm ci", "laravel migrate"]
+
+[tasks.dev]
+description = "Run the app, queue worker and Vite development server"
+run = "laravel dev"
+
+[tasks.key]
+description = "Generate the application key in .env"
+run = "laravel key:generate"
+
+[tasks.migrate]
+description = "Run pending database migrations"
+run = "laravel migrate"
+
+[tasks.build]
+description = "Build frontend assets and a release binary"
+run = ["npm run build", "cargo build --release"]
+
+[tasks.lint]
+description = "Check Rust formatting, Rust lints and the frontend"
+run = ["cargo fmt --check", "cargo clippy --all-targets -- -D warnings", "npm run types:check", "npm run check"]
+
+[tasks.test]
+description = "Run the Rust test suite"
+run = "cargo test"
+
+[tasks.assets]
+description = "Build frontend assets"
+run = "npm run build"
+
+[tasks.check]
+description = "Run everything CI runs"
+depends = ["lint", "test", "assets"]
+
+[tasks.fmt]
+description = "Format Rust and frontend code"
+run = ["cargo fmt", "npm run check:fix"]

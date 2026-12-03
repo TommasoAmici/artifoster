@@ -87,3 +87,60 @@ These apply to every change in this repository, including agents.
   before committing.
 - Do not commit with failing tests, and do not skip a check because it was slow
   last time.
+
+## Laravel Rust
+
+This is a full-stack Laravel for Rust application with an Inertia + React +
+TypeScript + Tailwind frontend. The stack-specific guidance below comes from the
+scaffold and applies alongside the rules above.
+
+### Layout
+
+- `src/app.rs` — Application configuration, migrations, auth, routing and middleware.
+- `src/routes/` — Route definitions (`web.rs`, `api.rs`, `channels.rs`).
+- `src/http/handlers/` — Request handlers organized by resource.
+- `src/models/` — Database models, factories and policies.
+- `src/config/` — Configuration structs.
+- `database/migrations/` — Migrations compiled into the binary.
+- `resources/js/pages/` — Inertia React page components.
+- `tests/` — HTTP feature tests and component tests (`#[laravel::test]`).
+
+### Commands
+
+- Apply migrations: `mise run migrate`
+- Run the app, queue worker and Vite: `mise run dev`
+- Run tests: `cargo test` (filter with a name, e.g. `cargo test artifacts`)
+- Lint Rust: `cargo clippy --all-targets`
+- Format Rust: `cargo fmt`
+- Typecheck frontend: `npm run types:check`
+- Lint/format frontend: `npm run check` / `npm run check:fix`
+- Build frontend assets: `npm run build`
+- Run everything CI runs: `mise run check`
+
+### Conventions
+
+- Read the framework docs bundled with the installed `laravel-rust` version before
+  using or changing a framework API. Never guess Laravel Rust APIs from Laravel
+  PHP or other Rust frameworks; the `writing-laravel-rust-apps` skill explains how
+  to locate them.
+- Match sibling files before adding code. Keep a model, its policy and its factory
+  in one file; group small sets of events or listeners together.
+- Keep handlers lean and resource-oriented (`index`, `show`, `create`, `store`,
+  `edit`, `update`, `destroy`). Add a focused sub-resource handler for operations
+  outside those verbs.
+- Write expressive, direct, idiomatic Rust. Prefer concrete types and visible
+  control flow over speculative abstractions. Comment only a non-obvious *why*.
+- Test behavior through the HTTP stack with `#[laravel::test]` and subsystem fakes.
+  Do not test framework behavior itself.
+
+### Skills
+
+Load the relevant skill under `.agents/skills/` for framework work:
+
+- `writing-laravel-rust-apps` — version-matched docs, structure, handlers, style
+- `database-and-models` — models, typed queries, relationships, migrations
+- `validation-and-input` — typed request bodies, query structs, authorization
+- `auth-and-authorization` — sessions, auth pages, policies, permissions
+- `queues-and-workflows` — jobs, workflows, events, listeners, scheduling
+- `testing-laravel-rust-apps` — feature tests, factories, fakes
+- `inertia-frontend` — Inertia v3 + React + TypeScript pages and Vite Plus
