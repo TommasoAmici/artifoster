@@ -52,8 +52,13 @@ RUN apt-get update \
 
 WORKDIR /app
 
+# Database sessions: the cookie driver's 4 KB browser limit is too small for the
+# passkey login state once an instance has more than a few dozen credentials.
 ENV APP_ENV=production \
     APP_DEBUG=false \
+    APP_NAME=Artifoster \
+    SESSION_DRIVER=database \
+    SESSION_TABLE=sessions \
     SERVER_HOST=0.0.0.0 \
     SERVER_PORT=8000 \
     DB_CONNECTION=sqlite \
