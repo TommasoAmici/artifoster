@@ -26,6 +26,10 @@ run = "laravel migrate"
 description = "Build frontend assets and a release binary"
 run = ["npm run build", "cargo build --release"]
 
+[tasks.docker-build]
+description = "Build the production container image"
+run = "docker build --tag ${DOCKER_TAG:-artifoster} ."
+
 [tasks.lint]
 description = "Check Rust formatting, Rust lints and the frontend"
 run = ["cargo fmt --check", "cargo clippy --all-targets -- -D warnings", "npm run check"]

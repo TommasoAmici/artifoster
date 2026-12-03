@@ -123,6 +123,49 @@ served at `/artifoster-login.py`.
 | `mise run check` | Run everything CI runs |
 | `mise run fmt` | Format Rust and frontend code |
 
+## Deployment
+
+`mise run docker-build` builds a production image with the frontend assets and a
+release binary. It serves on port 8000, runs as an unprivileged user, and keeps
+its SQLite database and logs in the `/app/storage` volume:
+
+```sh
+mise run docker-build
+docker run --detach --name artifoster --publish 8000:8000 \
+  --env APP_KEY="$(docker run --rm artifoster key:generate --show)" \
+  --env APP_URL=https://artifoster.example.com \
+  --env ARTIFACTS_URL=https://artifacts.artifoster.example.com \
+  --volume artifoster-storage:/app/storage \
+  --restart unless-stopped \
+  artifoster
+```
+
+A named volume is initialized with the right ownership. For a bind mount, make
+the host directory writable by uid `10001`, the image's `artifoster` user.
+
+Generate `APP_KEY` once and reuse it: a new key makes existing encrypted data
+unreadable. `APP_URL` and `ARTIFACTS_URL` must be separate origins in production,
+and passkeys require HTTPS on both. The image already sets `APP_ENV=production`,
+`APP_DEBUG=false`, and the SQLite database defaults; any other setting from
+`.env.example` can be passed with `--env` or an env file. If you start an env file
+from `.env.example`, change `APP_ENV` to `production`, keep `APP_DEBUG=false`, and
+replace the local URLs.
+
+The entrypoint applies pending migrations (`migrate --force`) before serving.
+When several replicas share a database, set `RUN_MIGRATIONS=false` and run
+migrations once per deploy instead:
+
+```sh
+docker run --rm --env-file .env.production --volume artifoster-storage:/app/storage \
+  artifoster migrate --force
+```
+
+The image answers `/up` for health checks. Run queued jobs and the scheduler as
+separate containers with `artifoster queue:work` and `artifoster schedule:run`
+(once a minute). A shared PostgreSQL or MySQL database works by setting
+`DB_CONNECTION` and `DATABASE_URL`; build with the matching `laravel-rust`
+database feature as described under [Database](#database).
+
 ## Database
 
 SQLite is the default for local development and small self-hosted installs:
