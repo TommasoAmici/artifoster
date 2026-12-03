@@ -28,8 +28,7 @@ pub async fn prune(console: &mut Console) -> laravel::Result<()> {
         .delete()
         .await?;
 
-    let total =
-        ssh_challenges + ssh_link_codes + login_links + device_authorizations + artifact_shares;
+    let total = ssh_challenges + ssh_link_codes + login_links + device_authorizations + artifact_shares;
 
     console.success(format!("Pruned {total} expired authentication record(s)."));
 

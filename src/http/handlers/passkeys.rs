@@ -307,10 +307,7 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, passkey: Passkey)
 }
 
 async fn ensure_under_passkey_cap(user_id: u64) -> laravel::Result<()> {
-    let count = Passkey::query()
-        .filter(Passkey::user_id.eq(user_id))
-        .count()
-        .await?;
+    let count = Passkey::query().filter(Passkey::user_id.eq(user_id)).count().await?;
 
     if count >= MAX_PASSKEYS {
         laravel::abort!(422, format!("You can add at most {MAX_PASSKEYS} passkeys."));
@@ -327,10 +324,10 @@ fn authentication_with_credential(
     state: PasskeyAuthentication,
     passkey: &WebauthnPasskey,
 ) -> laravel::Result<PasskeyAuthentication> {
-    let mut state = serde_json::to_value(state)
-        .map_err(|error| laravel::Error::new(StatusCode::INTERNAL_SERVER_ERROR, error))?;
-    let passkey = serde_json::to_value(passkey)
-        .map_err(|error| laravel::Error::new(StatusCode::INTERNAL_SERVER_ERROR, error))?;
+    let mut state =
+        serde_json::to_value(state).map_err(|error| laravel::Error::new(StatusCode::INTERNAL_SERVER_ERROR, error))?;
+    let passkey =
+        serde_json::to_value(passkey).map_err(|error| laravel::Error::new(StatusCode::INTERNAL_SERVER_ERROR, error))?;
     let credential = passkey.get("cred").cloned().or_abort(500)?;
 
     {
@@ -342,8 +339,7 @@ fn authentication_with_credential(
         authentication.insert("credentials".to_owned(), serde_json::Value::Array(vec![credential]));
     }
 
-    serde_json::from_value(state)
-        .map_err(|error| laravel::Error::new(StatusCode::INTERNAL_SERVER_ERROR, error))
+    serde_json::from_value(state).map_err(|error| laravel::Error::new(StatusCode::INTERNAL_SERVER_ERROR, error))
 }
 
 fn parse_json<T: DeserializeOwned>(request: &Request) -> laravel::Result<T> {
