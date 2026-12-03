@@ -71,7 +71,10 @@ async fn an_ssh_key_can_sign_in_and_open_a_browser_session(app: Application) -> 
         .strip_prefix("http://localhost:8000")
         .expect("the browser URL uses APP_URL");
 
-    let login = app.get(path).await;
+    let confirmation = app.get(path).await;
+    confirmation.assert_ok().assert_see("Sign in as").assert_see(&user.name);
+
+    let login = app.post(path).await;
     login.assert_redirect_to("/dashboard");
 
     app.get("/dashboard")
@@ -79,6 +82,40 @@ async fn an_ssh_key_can_sign_in_and_open_a_browser_session(app: Application) -> 
         .await
         .assert_ok()
         .assert_see("Artifacts");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_get_confirms_but_does_not_consume_a_login_link(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    link_key(&user).await?;
+
+    let started = app
+        .post("/api/ssh/challenges")
+        .json(json!({ "name": "Claude Code", "public_key": public_key() }))
+        .await;
+
+    let challenge = started.json()["challenge"].as_str().unwrap().to_owned();
+    let signature = sign("artifoster-login@v1", &challenge);
+
+    let verified = app
+        .post("/api/ssh/login")
+        .json(json!({ "challenge": challenge, "signature": signature }))
+        .await;
+
+    let browser_url = verified.json()["browser_url"].as_str().unwrap().to_owned();
+    let path = browser_url
+        .strip_prefix("http://localhost:8000")
+        .expect("the browser URL uses APP_URL");
+
+    let confirmation = app.get(path).await;
+    confirmation.assert_ok().assert_see("Sign in as");
+
+    app.get(path).await.assert_ok().assert_see("Sign in as");
+
+    app.post(path).await.assert_redirect_to("/dashboard");
+    app.post(path).await.assert_not_found();
 
     Ok(())
 }

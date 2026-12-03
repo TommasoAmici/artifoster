@@ -32,7 +32,12 @@ pub fn routes(route: &mut Router) {
                 .middleware(Throttle::per_minute(30));
         });
 
-        route.get("/login/link/{token}", login_links::show);
+        route
+            .get("/login/link/{token}", login_links::show)
+            .middleware(Throttle::per_minute(10));
+        route
+            .post("/login/link/{token}", login_links::store)
+            .middleware(Throttle::per_minute(10));
         route.post("/logout", auth::logout);
 
         route.middleware(Authenticate).group(|route| {
