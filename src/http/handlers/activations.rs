@@ -1,9 +1,9 @@
-use laravel::model::update;
+use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::view::View;
 
 use crate::http::handlers::dashboard;
-use crate::models::{DeviceAuthorization, DeviceStatus, User};
+use crate::models::{DeviceAuthorization, DeviceStatus, SshKey, User};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -22,7 +22,12 @@ pub struct Decision {
 pub async fn index() -> View {
     view(
         "activate",
-        data! { code => None::<String>, device => None::<String>, error_message => None::<String> },
+        data! {
+            code => None::<String>,
+            device => None::<String>,
+            ssh_key => None::<String>,
+            error_message => None::<String>,
+        },
     )
 }
 
@@ -35,6 +40,7 @@ pub async fn show(Params(code): Params<String>) -> laravel::Result<View> {
             data! {
                 code => DeviceAuthorization::format_code(&normalized),
                 device => None::<String>,
+                ssh_key => None::<String>,
                 error_message => Some("That code doesn't match a pending agent login."),
             },
         ));
@@ -48,16 +54,24 @@ pub async fn show(Params(code): Params<String>) -> laravel::Result<View> {
             data! {
                 code,
                 device => None::<String>,
+                ssh_key => None::<String>,
                 error_message => Some("This login code has expired or has already been used."),
             },
         ));
     }
+
+    let ssh_key = authorization.fingerprint.as_ref().map(|fingerprint| {
+        let label = authorization.key_label.as_deref().unwrap_or("SSH key");
+
+        format!("{label} ({fingerprint})")
+    });
 
     Ok(view(
         "activate",
         data! {
             code,
             device => Some(authorization.device_name),
+            ssh_key,
             error_message => None::<String>,
         },
     ))
@@ -89,6 +103,38 @@ pub async fn store(
         .await?;
 
         return Ok(redirect!(dashboard::show).with("status", "Agent login denied."));
+    }
+
+    if let (Some(public_key), Some(fingerprint)) = (&authorization.public_key, &authorization.fingerprint) {
+        let label = authorization.key_label.as_deref().unwrap_or("SSH key");
+
+        let existing = SshKey::first_where(SshKey::fingerprint.eq(fingerprint)).await?;
+
+        if let Some(existing) = &existing
+            && existing.user_id != user.id
+        {
+            return Ok(redirect!(dashboard::show).with("status", "That SSH key already belongs to another account."));
+        }
+
+        match existing {
+            Some(mut existing) => {
+                update!(existing {
+                    public_key,
+                    label,
+                    revoked_at: None,
+                })
+                .await?;
+            }
+            None => {
+                create!(SshKey {
+                    user_id: user.id,
+                    fingerprint,
+                    public_key,
+                    label,
+                })
+                .await?;
+            }
+        }
     }
 
     update!(authorization {

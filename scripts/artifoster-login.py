@@ -7,6 +7,8 @@ with ssh-keygen. It then prints a one-time browser login URL and an agent token.
 Examples:
     python3 scripts/artifoster-login.py --server http://localhost:8000
     python3 scripts/artifoster-login.py --server https://example.com \
+        --key ~/.ssh/id_ed25519 --bootstrap
+    python3 scripts/artifoster-login.py --server https://example.com \
         --key ~/.ssh/id_ed25519 --link-code ABCD-EFGH
 """
 
@@ -15,6 +17,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -70,11 +73,58 @@ def fail(message: str, status: int = 1) -> int:
     return status
 
 
+def bootstrap(server: str, name: str, openssh_key: str) -> int:
+    status, started = request_json(
+        f"{server}/api/agent/login",
+        {"name": name, "public_key": openssh_key},
+    )
+
+    if status != 200:
+        return fail(started.get("message", json.dumps(started)), status)
+
+    verification_url = started["verification_url"]
+    device_code = started["device_code"]
+    interval = started.get("interval", 2)
+
+    print(
+        "Open this URL to approve this agent and link its SSH key:\n"
+        f"{verification_url}\n",
+        file=sys.stderr,
+    )
+
+    while True:
+        time.sleep(interval)
+        status, result = request_json(
+            f"{server}/api/agent/login/token",
+            {"device_code": device_code},
+        )
+
+        if status == 202:
+            continue
+
+        if status == 200:
+            print(json.dumps(result, indent=2))
+            return 0
+
+        if status == 403:
+            return fail("The user denied the login.", 403)
+
+        if status == 410:
+            return fail("The login code expired. Run the command again.", 410)
+
+        return fail(result.get("message", json.dumps(result)), status)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Sign in to Artifoster with an SSH key.")
     parser.add_argument("--server", default="http://localhost:8000", help="Artifoster base URL")
     parser.add_argument("--key", default="~/.ssh/id_ed25519", help="Path to the SSH private key")
     parser.add_argument("--name", default="Artifoster CLI", help="Name shown for this login")
+    parser.add_argument(
+        "--bootstrap",
+        action="store_true",
+        help="Ask the user to approve a device login and link this key to their account",
+    )
     parser.add_argument(
         "--link-code",
         default=None,
@@ -89,6 +139,9 @@ def main() -> int:
         openssh_key = public_key(key)
     except (OSError, subprocess.CalledProcessError) as error:
         return fail(f"Could not read the public key for {key}: {error}")
+
+    if args.bootstrap:
+        return bootstrap(server, args.name, openssh_key)
 
     start = {
         "name": args.name,

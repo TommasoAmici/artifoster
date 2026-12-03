@@ -42,11 +42,11 @@ with an SSH key, and any number of sign-in methods can be attached to it.
   defaults to `APP_URL`; set `WEBAUTHN_RP_ID`, `WEBAUTHN_RP_ORIGIN`, and
   `WEBAUTHN_RP_NAME` when the public origin differs from the internal one.
 - **SSH keys** log in on their own; a new key creates an account. To attach a key
-  to an existing account, use **Account** → **Link an SSH key**. That gives a
-  one-time code, and the agent runs
-  `scripts/artifoster-login.py --link-code CODE`. After that,
-  `scripts/artifoster-login.py` signs a challenge, returns an agent token, and
-  prints a one-time URL that signs the browser in.
+  to an existing account, the agent runs the helper with `--bootstrap`; the user
+  only opens the approval URL and approves with their passkey, and the key is
+  linked at the same time. The Account page still offers a one-time code as a
+  manual fallback. After that, `scripts/artifoster-login.py` signs a challenge,
+  returns an agent token, and prints a one-time URL that signs the browser in.
 
 Every method resolves to the same `users.id`, so adding a passkey or SSH key
 never creates a second account. The account page lists all credentials and lets

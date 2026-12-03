@@ -21,21 +21,34 @@ code the user approves in the browser.
 
 ### Option A: an SSH key
 
-Download the helper and run it with a key the user already owns:
+Download the helper and run it yourself with a key the user already owns. The
+user never needs to copy a command.
+
+First time, when the user already has an account: use `--bootstrap`.
 
 ```sh
 curl -fsSL %BASE_URL%/artifoster-login.py -o /tmp/artifoster-login.py
+python3 /tmp/artifoster-login.py --server %BASE_URL% --key ~/.ssh/id_ed25519 --bootstrap
+```
+
+The script prints a `verification_url` to stderr and waits. Give that URL to the
+user. They approve the agent with their passkey, and the SSH key is linked to
+their account as part of the approval. The script then prints the agent token.
+No code or command needs to be copied.
+
+After the key is linked, log in without browser approval:
+
+```sh
 python3 /tmp/artifoster-login.py --server %BASE_URL% --key ~/.ssh/id_ed25519
 ```
 
-The script prints JSON. Give `browser_url` to the user so they can open a signed-in
-session, and keep `token` for the API. The token is the same one used in the
-`Authorization: Bearer` header below.
+That prints JSON with `token` and `browser_url`. Give `browser_url` to the user
+so they can open a signed-in session, and keep `token` for the API. The token is
+the same one used in the `Authorization: Bearer` header below.
 
-A new SSH key creates an account on its first successful login. To attach the key
-to an account that already exists instead, ask the user to open the Account page,
-choose **Link an SSH key**, and give you the one-time code. Run the helper with
-`--link-code CODE`.
+A brand-new SSH key can also create an account on its first login. If the user
+prefers to attach a key to an existing account from the browser, the Account page
+offers **Link an SSH key** with a one-time `--link-code`.
 
 The protocol is simple if the helper is unavailable: `POST /api/ssh/challenges`
 with `{"name":"...","public_key":"..."}`, sign `challenge` with
