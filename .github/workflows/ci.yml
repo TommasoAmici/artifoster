@@ -30,6 +30,8 @@ jobs:
 
             - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
               with:
+                  # The action reads the toolchain from its ref; a SHA ref needs this.
+                  toolchain: stable
                   components: rustfmt, clippy
 
             - name: Check formatting
