@@ -31,7 +31,9 @@ pub fn configure() -> ApplicationBuilder {
                 .into_iter()
                 .collect::<Vec<_>>();
 
+            config.cors.paths = vec!["api/*".to_owned()];
             config.cors.origins = Allowed::only(origins);
+            config.cors.credentials = false;
         })
         .with_middleware(|middleware, config| {
             guard_artifact_origin(config);
