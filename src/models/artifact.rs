@@ -5,7 +5,7 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::config::Artifacts;
-use crate::models::{ArtifactFile, User};
+use crate::models::{ArtifactVersion, User};
 use crate::support::artifacts::encode_sqid;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
@@ -57,7 +57,7 @@ pub struct Artifact {
     #[belongs_to]
     pub user: BelongsTo<User>,
     #[has_many]
-    pub files: HasMany<ArtifactFile>,
+    pub versions: HasMany<ArtifactVersion>,
 }
 
 impl Artifact {
@@ -74,6 +74,17 @@ impl Artifact {
 
     pub fn public_path(&self) -> String {
         format!("/a/{}/{}/", self.sqid(), self.slug)
+    }
+
+    pub fn version_path(&self, version: i64) -> String {
+        format!("/a/{}/{}/v/{version}/", self.sqid(), self.slug)
+    }
+
+    pub fn version_url(&self, version: i64) -> String {
+        let config = laravel::config();
+        let artifacts = config.section::<Artifacts>();
+
+        format!("{}{}", artifacts.origin(), self.version_path(version))
     }
 
     pub fn console_path(&self) -> String {

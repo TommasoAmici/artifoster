@@ -5,7 +5,7 @@ use laravel::prelude::*;
 use laravel::time::ToSpan;
 
 use crate::config::Artifacts;
-use crate::models::{Artifact, ArtifactFile, ArtifactShare, Visibility};
+use crate::models::{Artifact, ArtifactFile, ArtifactShare, ArtifactVersion, Visibility};
 use crate::support::artifacts::{
     access_cookie_is_valid, access_cookie_share_id, access_cookie_value, decode_sqid, grant_is_valid, normalize_path,
     share_access_cookie_value,
@@ -16,6 +16,7 @@ const ACCESS_COOKIE: &str = "af_access";
 #[laravel::query]
 pub struct GrantQuery {
     grant: String,
+    next: Option<String>,
 }
 
 pub async fn grant(Params(sqid): Params<String>, Query(query): Query<GrantQuery>) -> laravel::Result<Redirect> {
@@ -35,7 +36,12 @@ pub async fn grant(Params(sqid): Params<String>, Query(query): Query<GrantQuery>
         .max_age(12.hours())
         .secure(artifacts.is_secure());
 
-    Ok(Redirect::to(artifact.public_path()).with_cookie(cookie))
+    let target = query
+        .next
+        .filter(|next| next.starts_with(&format!("/a/{sqid}/")))
+        .unwrap_or_else(|| artifact.public_path());
+
+    Ok(Redirect::to(&target).with_cookie(cookie))
 }
 
 pub async fn shared(Params(token): Params<String>) -> laravel::Result<Redirect> {
@@ -87,7 +93,23 @@ pub async fn entry(Params((sqid, slug)): Params<(String, String)>, request: Requ
         return Ok(Redirect::to(artifact.public_path()).permanent().into_response());
     }
 
-    serve(&artifact, None, &request).await
+    let version = latest_version(&artifact).await?;
+
+    serve(&artifact, &version, false, None, &request).await
+}
+
+pub async fn versioned_entry(
+    Params((sqid, slug, version)): Params<(String, String, i64)>,
+    request: Request,
+) -> laravel::Result<Response> {
+    let artifact = find(&sqid).await?;
+    let artifact_version = find_version(&artifact, version).await?;
+
+    if slug != artifact.slug || !request.path().ends_with('/') {
+        return Ok(Redirect::to(artifact.version_path(version)).permanent().into_response());
+    }
+
+    serve(&artifact, &artifact_version, true, None, &request).await
 }
 
 pub async fn file(
@@ -95,8 +117,19 @@ pub async fn file(
     request: Request,
 ) -> laravel::Result<Response> {
     let artifact = find(&sqid).await?;
+    let version = latest_version(&artifact).await?;
 
-    serve(&artifact, Some(&path), &request).await
+    serve(&artifact, &version, false, Some(&path), &request).await
+}
+
+pub async fn versioned_file(
+    Params((sqid, _, version, path)): Params<(String, String, i64, String)>,
+    request: Request,
+) -> laravel::Result<Response> {
+    let artifact = find(&sqid).await?;
+    let artifact_version = find_version(&artifact, version).await?;
+
+    serve(&artifact, &artifact_version, true, Some(&path), &request).await
 }
 
 async fn find(sqid: &str) -> laravel::Result<Artifact> {
@@ -111,7 +144,29 @@ async fn find(sqid: &str) -> laravel::Result<Artifact> {
     Ok(artifact)
 }
 
-async fn serve(artifact: &Artifact, requested: Option<&str>, request: &Request) -> laravel::Result<Response> {
+async fn latest_version(artifact: &Artifact) -> laravel::Result<ArtifactVersion> {
+    find_version(artifact, artifact.version).await
+}
+
+async fn find_version(artifact: &Artifact, version: i64) -> laravel::Result<ArtifactVersion> {
+    let Some(found) = ArtifactVersion::first_where(
+        ArtifactVersion::artifact_id.eq(artifact.id) & ArtifactVersion::version.eq(version),
+    )
+    .await?
+    else {
+        laravel::abort!(404);
+    };
+
+    Ok(found)
+}
+
+async fn serve(
+    artifact: &Artifact,
+    version: &ArtifactVersion,
+    versioned: bool,
+    requested: Option<&str>,
+    request: &Request,
+) -> laravel::Result<Response> {
     if !has_access(artifact, request).await? {
         laravel::abort!(404);
     }
@@ -121,24 +176,24 @@ async fn serve(artifact: &Artifact, requested: Option<&str>, request: &Request) 
             Some(path) => path,
             None => laravel::abort!(404),
         },
-        None => artifact.entry_point.clone(),
+        None => version.entry_point.clone(),
     };
 
-    let Some(file) = find_file(artifact, &path).await? else {
+    let Some(file) = find_file(version, &path).await? else {
         // Extension-less paths fall back to the entry point so small client-side routers work.
         if !path.contains('.')
-            && let Some(entry) = find_file(artifact, &artifact.entry_point).await?
+            && let Some(entry) = find_file(version, &version.entry_point).await?
         {
-            return Ok(render(artifact, entry));
+            return Ok(render(artifact, entry, versioned));
         }
 
         laravel::abort!(404);
     };
 
-    Ok(render(artifact, file))
+    Ok(render(artifact, file, versioned))
 }
 
-async fn find_file(artifact: &Artifact, path: &str) -> laravel::Result<Option<ArtifactFile>> {
+async fn find_file(version: &ArtifactVersion, path: &str) -> laravel::Result<Option<ArtifactFile>> {
     let mut candidates = vec![path.to_owned()];
 
     if path.ends_with('/') || path.is_empty() {
@@ -148,9 +203,10 @@ async fn find_file(artifact: &Artifact, path: &str) -> laravel::Result<Option<Ar
     }
 
     for candidate in candidates {
-        if let Some(file) =
-            ArtifactFile::first_where(ArtifactFile::artifact_id.eq(artifact.id) & ArtifactFile::path.eq(&candidate))
-                .await?
+        if let Some(file) = ArtifactFile::first_where(
+            ArtifactFile::artifact_version_id.eq(version.id) & ArtifactFile::path.eq(&candidate),
+        )
+        .await?
         {
             return Ok(Some(file));
         }
@@ -184,7 +240,7 @@ async fn has_access(artifact: &Artifact, request: &Request) -> laravel::Result<b
     Ok(share.is_some_and(|share| share.is_active()))
 }
 
-fn render(artifact: &Artifact, file: ArtifactFile) -> Response {
+fn render(artifact: &Artifact, file: ArtifactFile, versioned: bool) -> Response {
     let mut response = Response::new(([(header::CONTENT_TYPE, file.content_type.clone())], file.content));
     response = response
         .with_header("x-content-type-options", "nosniff")
@@ -192,6 +248,8 @@ fn render(artifact: &Artifact, file: ArtifactFile) -> Response {
 
     response = if artifact.visibility == Visibility::Private {
         response.with_header("cache-control", "private, no-store")
+    } else if versioned {
+        response.with_header("cache-control", "public, max-age=31536000, immutable")
     } else if file.content_type.starts_with("text/html") {
         response.with_header("cache-control", "public, max-age=0, must-revalidate")
     } else {

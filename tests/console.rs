@@ -1,4 +1,4 @@
-use app::models::{Artifact, User, Visibility};
+use app::models::{Artifact, ArtifactVersion, User, Visibility};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
@@ -78,6 +78,52 @@ async fn the_artifact_page_can_change_visibility(app: Application) -> laravel::R
 
     assert_eq!(updated.title, "New converter");
     assert_eq!(updated.visibility, Visibility::Private);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_artifact_page_lists_version_history(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    let artifact = create!(Artifact {
+        slug: "convert",
+        title: "Converter",
+        visibility: Visibility::Unlisted,
+        entry_point: "home.html",
+        version: 2,
+        user: &user,
+    })
+    .await?;
+
+    create!(ArtifactVersion {
+        artifact_id: artifact.id,
+        version: 1,
+        entry_point: "index.html",
+    })
+    .await?;
+
+    create!(ArtifactVersion {
+        artifact_id: artifact.id,
+        version: 2,
+        entry_point: "home.html",
+    })
+    .await?;
+
+    app.get("/artifacts/convert")
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_see("Version history")
+        .assert_see("Version 1")
+        .assert_see("Version 2")
+        .assert_see("Current")
+        .assert_see("/artifacts/convert/open?version=1");
+
+    app.get("/artifacts/convert/open?version=1")
+        .acting_as(&user)
+        .await
+        .assert_redirect_to(artifact.version_url(1));
 
     Ok(())
 }

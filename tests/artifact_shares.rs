@@ -1,4 +1,4 @@
-use app::models::{Artifact, ArtifactFile, ArtifactShare, User, Visibility};
+use app::models::{Artifact, ArtifactFile, ArtifactShare, ArtifactVersion, User, Visibility};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
@@ -16,8 +16,16 @@ async fn private_artifact(user: &User, slug: &str) -> laravel::Result<Artifact> 
 
     let content = b"<h1>secret</h1>".to_vec();
 
+    let version = create!(ArtifactVersion {
+        artifact_id: artifact.id,
+        version: 1,
+        entry_point: "index.html",
+    })
+    .await?;
+
     create!(ArtifactFile {
         artifact_id: artifact.id,
+        artifact_version_id: version.id,
         path: "index.html",
         content,
         content_type: "text/html; charset=utf-8",

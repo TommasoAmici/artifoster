@@ -3,7 +3,7 @@ use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
-use crate::models::{Artifact, ArtifactFile, User, Visibility};
+use crate::models::{Artifact, ArtifactFile, ArtifactVersion, User, Visibility};
 use crate::support::artifacts::slug_from_title;
 
 pub struct PublishFile {
@@ -95,8 +95,12 @@ pub async fn publish(
     }
 
     if !replaces_files && let Some(artifact) = &existing {
+        let Some(version) = current_version(artifact).await? else {
+            invalid!(entry_point => "The entry point must name one of the artifact's files.");
+        };
+
         let exists = ArtifactFile::query()
-            .filter(ArtifactFile::artifact_id.eq(artifact.id) & ArtifactFile::path.eq(&entry_point))
+            .filter(ArtifactFile::artifact_version_id.eq(version.id) & ArtifactFile::path.eq(&entry_point))
             .exists()
             .await?;
 
@@ -105,59 +109,105 @@ pub async fn publish(
         }
     }
 
-    let artifact = match existing {
+    let artifact = db::transaction(async |_| match existing {
         Some(mut artifact) => {
-            update!(artifact {
-                title,
-                description,
-                visibility,
-                entry_point,
-                version: artifact.version + 1,
-            })
-            .await?;
+            match replacement_files {
+                Some(files) => {
+                    let version = artifact.version + 1;
+                    let stored = create!(ArtifactVersion {
+                        artifact_id: artifact.id,
+                        version,
+                        entry_point: &entry_point,
+                    })
+                    .await?;
 
-            artifact
+                    store_files(artifact.id, stored.id, files).await?;
+
+                    update!(artifact {
+                        title,
+                        description,
+                        visibility,
+                        entry_point,
+                        version,
+                    })
+                    .await?;
+                }
+                None => {
+                    if let Some(mut current) = current_version(&artifact).await?
+                        && current.entry_point != entry_point
+                    {
+                        update!(current {
+                            entry_point: &entry_point
+                        })
+                        .await?;
+                    }
+
+                    update!(artifact {
+                        title,
+                        description,
+                        visibility,
+                        entry_point,
+                    })
+                    .await?;
+                }
+            }
+
+            Ok(artifact)
         }
         None => {
-            create!(Artifact {
+            let artifact = create!(Artifact {
                 slug: &slug,
                 title,
                 description,
                 visibility,
-                entry_point,
+                entry_point: &entry_point,
                 version: 1,
                 user,
             })
-            .await?
-        }
-    };
+            .await?;
 
-    if let Some(files) = replacement_files {
-        db::transaction(async |_| {
-            ArtifactFile::query()
-                .filter(ArtifactFile::artifact_id.eq(artifact.id))
-                .delete()
-                .await?;
+            let version = create!(ArtifactVersion {
+                artifact_id: artifact.id,
+                version: 1,
+                entry_point: &entry_point,
+            })
+            .await?;
 
-            for file in files {
-                let size = file.content.len() as i64;
-
-                create!(ArtifactFile {
-                    artifact_id: artifact.id,
-                    path: &file.path,
-                    content: file.content,
-                    content_type: &file.content_type,
-                    size,
-                })
-                .await?;
+            if let Some(files) = replacement_files {
+                store_files(artifact.id, version.id, files).await?;
             }
 
-            Ok(())
+            Ok(artifact)
+        }
+    })
+    .await?;
+
+    Ok(Published { artifact, created })
+}
+
+async fn current_version(artifact: &Artifact) -> laravel::Result<Option<ArtifactVersion>> {
+    ArtifactVersion::first_where(
+        ArtifactVersion::artifact_id.eq(artifact.id) & ArtifactVersion::version.eq(artifact.version),
+    )
+    .await
+}
+
+async fn store_files(artifact_id: u64, version_id: u64, files: Vec<PublishFile>) -> laravel::Result<()> {
+    for file in files {
+        let size = file.content.len() as i64;
+
+        create!(ArtifactFile {
+            artifact_id,
+            artifact_version_id: version_id,
+            path: &file.path,
+            content: file.content,
+            content_type: &file.content_type,
+            size,
         })
         .await?;
     }
 
-    Ok(Published { artifact, created })
+    Ok(())
 }
 
 async fn next_available_slug(user_id: u64, title: &str) -> laravel::Result<String> {

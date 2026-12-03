@@ -71,9 +71,16 @@ completely different domain must be added to the trusted hosts in `src/app.rs`.
 Local development already uses two origins (`localhost` and `127.0.0.1`).
 
 Artifacts are stored in the database as files, up to 5 MB and 200 files each. A
-`PUT /api/artifacts/{slug}` creates the artifact or publishes a new version.
-Slugs are unique per account; the public URL combines an opaque sqid with the
-slug, such as `/a/UkLZ8a/inches-to-cm/`.
+`PUT /api/artifacts/{slug}` creates the artifact or publishes a new version when
+the request includes `files`. Slugs are unique per account; the public URL
+combines an opaque sqid with the slug, such as `/a/UkLZ8a/inches-to-cm/`.
+
+The main URL always serves the latest version. Every previous version stays
+available at `/a/{sqid}/{slug}/v/{version}/`, including its own entry point and
+files, so an old link never changes underneath the person using it. Versioned
+URLs are immutable and cached indefinitely; the main URL asks the browser to
+revalidate. Updates that only change a title, description or visibility do not
+create a new version.
 
 ## Sharing private artifacts
 

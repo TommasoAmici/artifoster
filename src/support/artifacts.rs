@@ -88,6 +88,10 @@ pub fn slug_from_title(title: &str) -> String {
 }
 
 pub fn grant_url(sqid: &str) -> laravel::Result<String> {
+    grant_url_for(sqid, None)
+}
+
+pub fn grant_url_for(sqid: &str, next: Option<&str>) -> laravel::Result<String> {
     use laravel::time::ToSpan;
     use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 
@@ -96,8 +100,14 @@ pub fn grant_url(sqid: &str) -> laravel::Result<String> {
     let encoded = utf8_percent_encode(&value, NON_ALPHANUMERIC);
     let config = laravel::config();
     let artifacts = config.section::<crate::config::Artifacts>();
+    let mut url = format!("{}/_grant/{sqid}?grant={encoded}", artifacts.origin());
 
-    Ok(format!("{}/_grant/{sqid}?grant={encoded}", artifacts.origin()))
+    if let Some(next) = next {
+        let next = utf8_percent_encode(next, NON_ALPHANUMERIC);
+        url.push_str(&format!("&next={next}"));
+    }
+
+    Ok(url)
 }
 
 pub fn access_cookie_value(sqid: &str) -> laravel::Result<String> {

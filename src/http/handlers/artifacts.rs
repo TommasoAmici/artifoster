@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use crate::actions::artifacts::{self, Publish, PublishFile, PublishMode};
 use crate::config::Artifacts;
-use crate::models::{Artifact, ArtifactFile, User, Visibility};
+use crate::models::{Artifact, ArtifactFile, ArtifactVersion, User, Visibility};
 use crate::support::artifacts::{content_type_for, normalize_path, normalize_slug};
 
 #[derive(Deserialize)]
@@ -56,8 +56,20 @@ pub async fn show(
 ) -> laravel::Result<Json<Value>> {
     let artifact = find_owned(&user, &slug).await?;
     let files = artifact_files(&artifact).await?;
+    let versions = ArtifactVersion::query()
+        .filter(ArtifactVersion::artifact_id.eq(artifact.id))
+        .order_by(ArtifactVersion::version.desc())
+        .get()
+        .await?;
 
-    Ok(Json(artifact_json(&artifact, &files, true)))
+    let mut payload = artifact_json(&artifact, &files, true);
+    payload["versions"] = versions
+        .iter()
+        .map(|version| version_json(&artifact, version))
+        .collect::<Vec<_>>()
+        .into();
+
+    Ok(Json(payload))
 }
 
 pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -> laravel::Result<Response> {
@@ -118,11 +130,29 @@ async fn find_owned(user: &User, slug: &str) -> laravel::Result<Artifact> {
 }
 
 async fn artifact_files(artifact: &Artifact) -> laravel::Result<Vec<ArtifactFile>> {
+    let Some(version) = ArtifactVersion::first_where(
+        ArtifactVersion::artifact_id.eq(artifact.id) & ArtifactVersion::version.eq(artifact.version),
+    )
+    .await?
+    else {
+        return Ok(Vec::new());
+    };
+
     ArtifactFile::query()
-        .filter(ArtifactFile::artifact_id.eq(artifact.id))
+        .filter(ArtifactFile::artifact_version_id.eq(version.id))
         .order_by(ArtifactFile::path)
         .get()
         .await
+}
+
+fn version_json(artifact: &Artifact, version: &ArtifactVersion) -> Value {
+    json!({
+        "version": version.version,
+        "url": artifact.version_url(version.version),
+        "entry_point": version.entry_point,
+        "current": version.version == artifact.version,
+        "created_at": version.created_at,
+    })
 }
 
 fn artifact_json(artifact: &Artifact, files: &[ArtifactFile], include_content: bool) -> Value {
@@ -136,6 +166,7 @@ fn artifact_json(artifact: &Artifact, files: &[ArtifactFile], include_content: b
         "entry_point": artifact.entry_point,
         "version": artifact.version,
         "url": artifact.share_url(),
+        "version_url": artifact.version_url(artifact.version),
         "created_at": artifact.created_at,
         "updated_at": artifact.updated_at,
         "files": files.iter().map(|file| file_json(file, include_content)).collect::<Vec<_>>(),
