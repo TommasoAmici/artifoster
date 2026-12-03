@@ -172,7 +172,7 @@
                             </div>
                             <p class="mt-1 truncate text-[11px] text-[#706f6c]">{{ version.entry_point }} · {{ version.created_at|for_humans }}</p>
                         </div>
-                        <a href="/artifacts/{{ artifact.slug }}/open?version={{ version.version }}" target="_blank" rel="noopener" class="text-xs font-medium transition hover:text-[#8a4b2a]">
+                        <a href="{{ version.open_url }}" target="_blank" rel="noopener" class="text-xs font-medium transition hover:text-[#8a4b2a]">
                             Open ↗
                         </a>
                     </li>

@@ -123,12 +123,42 @@ async fn the_artifact_page_lists_version_history(app: Application) -> laravel::R
         .assert_see("Version 1")
         .assert_see("Version 2")
         .assert_see("Current")
-        .assert_see("/artifacts/convert/open?version=1");
+        .assert_see(&artifact.version_url(1))
+        .assert_dont_see("/open");
 
-    app.get("/artifacts/convert/open?version=1")
+    app.get("/artifacts/convert/open").acting_as(&user).await.assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_private_artifact_page_links_a_direct_grant(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    let artifact = create!(Artifact {
+        public_id: generate_public_id(),
+        slug: "secret",
+        title: "Secret",
+        visibility: Visibility::Private,
+        entry_point: "index.html",
+        version: 1,
+        user: &user,
+    })
+    .await?;
+
+    create!(ArtifactVersion {
+        artifact_id: artifact.id,
+        version: 1,
+        entry_point: "index.html",
+    })
+    .await?;
+
+    app.get("/artifacts/secret")
         .acting_as(&user)
         .await
-        .assert_redirect_to(artifact.version_url(1));
+        .assert_ok()
+        .assert_see("/_grant/")
+        .assert_dont_see("/artifacts/secret/open");
 
     Ok(())
 }

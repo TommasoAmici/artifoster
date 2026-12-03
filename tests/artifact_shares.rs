@@ -79,13 +79,14 @@ async fn owners_can_create_and_use_a_private_share_link(app: Application) -> lar
         .assert_see("/_share/");
 
     let granted = app.get(&path).await;
-    granted.assert_redirect_to(artifact.public_path());
-    let cookie = granted
-        .cookie("af_access")
-        .expect("the share link sets an access cookie");
+    granted
+        .assert_header("cache-control", "no-store")
+        .assert_header("referrer-policy", "no-referrer")
+        .assert_header_contains("location", "/_p/");
+    assert!(granted.cookie("af_access").is_none());
+    let target = granted.header("location").expect("the share redirects").to_owned();
 
-    app.get(artifact.public_path())
-        .cookie("af_access", &cookie)
+    app.get(&target)
         .await
         .assert_ok()
         .assert_see("secret")
@@ -119,6 +120,11 @@ async fn expired_share_links_stop_working(app: Application) -> laravel::Result<(
 
     app.get(&path).await.assert_not_found();
 
+    let token = path.strip_prefix("/_share/").expect("the share path carries its token");
+    app.get(format!("/_p/{token}/private-demo/"))
+        .await
+        .assert_not_found();
+
     Ok(())
 }
 
@@ -140,9 +146,9 @@ async fn revoking_a_share_link_invalidates_existing_access(app: Application) -> 
     let path = share_path(&app, &share).await?;
 
     let granted = app.get(&path).await;
-    let cookie = granted
-        .cookie("af_access")
-        .expect("the share link sets an access cookie");
+    let target = granted.header("location").expect("the share redirects").to_owned();
+
+    app.get(&target).await.assert_ok().assert_see("secret");
 
     app.post(format!("/artifacts/private-demo/shares/{}", share.id))
         .acting_as(&user)
@@ -153,10 +159,8 @@ async fn revoking_a_share_link_invalidates_existing_access(app: Application) -> 
     app.assert_database_count("artifact_shares", 0).await;
 
     app.get(&path).await.assert_not_found();
-    app.get(artifact.public_path())
-        .cookie("af_access", &cookie)
-        .await
-        .assert_not_found();
+    app.get(&target).await.assert_not_found();
+    app.get(artifact.public_path()).await.assert_not_found();
 
     Ok(())
 }
@@ -164,7 +168,7 @@ async fn revoking_a_share_link_invalidates_existing_access(app: Application) -> 
 #[laravel::test]
 async fn share_access_is_bound_to_one_artifact(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
-    let artifact = private_artifact(&user, "private-demo").await?;
+    private_artifact(&user, "private-demo").await?;
     let other = private_artifact(&user, "other-demo").await?;
 
     app.post("/artifacts/private-demo/shares")
@@ -180,19 +184,15 @@ async fn share_access_is_bound_to_one_artifact(app: Application) -> laravel::Res
     let path = share_path(&app, &share).await?;
 
     let granted = app.get(&path).await;
-    let cookie = granted
-        .cookie("af_access")
-        .expect("the share link sets an access cookie");
+    let target = granted.header("location").expect("the share redirects").to_owned();
 
-    app.get(artifact.public_path())
-        .cookie("af_access", &cookie)
-        .await
-        .assert_ok();
+    app.get(&target).await.assert_ok().assert_see("secret");
 
-    app.get(other.public_path())
-        .cookie("af_access", &cookie)
+    let token = path.strip_prefix("/_share/").expect("the share path carries its token");
+    app.get(format!("/_p/{token}/{}/", other.slug))
         .await
         .assert_not_found();
+    app.get(other.public_path()).await.assert_not_found();
 
     Ok(())
 }

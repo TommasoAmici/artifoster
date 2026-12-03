@@ -3,6 +3,7 @@ use laravel::view::View;
 use serde::Serialize;
 
 use crate::models::{AgentToken, Artifact, User};
+use crate::support::artifacts::grant_url_for;
 
 #[derive(Serialize)]
 struct ArtifactRow {
@@ -38,26 +39,37 @@ pub async fn show(Authenticated(user): Authenticated<User>) -> laravel::Result<V
         .get()
         .await?;
 
+    let artifacts = artifacts
+        .iter()
+        .map(artifact_row)
+        .collect::<laravel::Result<Vec<_>>>()?;
+
     Ok(view(
         "dashboard",
         data! {
-            artifacts => artifacts.iter().map(artifact_row).collect::<Vec<_>>(),
+            artifacts,
             tokens => tokens.iter().map(token_row).collect::<Vec<_>>(),
         },
     ))
 }
 
-fn artifact_row(artifact: &Artifact) -> ArtifactRow {
-    ArtifactRow {
+fn artifact_row(artifact: &Artifact) -> laravel::Result<ArtifactRow> {
+    let open_url = if artifact.is_private() {
+        grant_url_for(&artifact.sqid(), Some(&artifact.public_path()))?
+    } else {
+        artifact.share_url()
+    };
+
+    Ok(ArtifactRow {
         slug: artifact.slug.clone(),
         title: artifact.title.clone(),
         description: artifact.description.clone(),
         url: artifact.share_url(),
-        open_url: format!("/artifacts/{}/open", artifact.slug),
+        open_url,
         visibility: artifact.visibility.label().to_owned(),
         private: artifact.is_private(),
         updated_at: artifact.updated_at.to_string(),
-    }
+    })
 }
 
 fn token_row(token: &AgentToken) -> TokenRow {

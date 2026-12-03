@@ -1,7 +1,6 @@
 use std::sync::OnceLock;
 
 use laravel::prelude::Dates;
-use laravel::time::Timestamp;
 use sqids::Sqids;
 
 const SQIDS_ALPHABET: &str = "To2QeszH7ACUil0hBKFDfL1k8O9NVGn3mqXjgutPSRMcr6WyvxaZEYp5Idbw4J";
@@ -102,68 +101,38 @@ pub fn grant_url_for(sqid: &str, next: Option<&str>) -> laravel::Result<String> 
 
     let expires = laravel::now().plus(15.minutes()).timestamp().as_second();
     let value = laravel::crypt::encrypt_string(&format!("{sqid}:{expires}"))?;
-    let encoded = utf8_percent_encode(&value, NON_ALPHANUMERIC);
+    let encoded = encode_token(&value);
     let config = laravel::config();
     let artifacts = config.section::<crate::config::Artifacts>();
     let mut url = format!("{}/_grant/{sqid}?grant={encoded}", artifacts.origin());
 
-    if let Some(next) = next {
-        let next = utf8_percent_encode(next, NON_ALPHANUMERIC);
-        url.push_str(&format!("&next={next}"));
+    if let Some(next) = next
+        && let Some(rest) = next.strip_prefix(&format!("/a/{sqid}/"))
+    {
+        let target = format!("/_p/{encoded}/{rest}");
+        url.push_str(&format!("&next={}", utf8_percent_encode(&target, NON_ALPHANUMERIC)));
     }
 
     Ok(url)
 }
 
-pub fn access_cookie_value(sqid: &str) -> laravel::Result<String> {
-    use laravel::time::ToSpan;
+/// Percent-encodes a grant or share token so it can be one path segment.
+pub fn encode_token(token: &str) -> String {
+    use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 
-    let expires = laravel::now().plus(12.hours()).timestamp().as_second();
-
-    laravel::crypt::encrypt_string(&format!("{sqid}:{expires}"))
+    utf8_percent_encode(token, NON_ALPHANUMERIC).to_string()
 }
 
-pub fn share_access_cookie_value(sqid: &str, share_id: u64, expires: Timestamp) -> laravel::Result<String> {
-    laravel::crypt::encrypt_string(&format!("share:{share_id}:{sqid}:{}", expires.as_second()))
+pub fn grant_identifier(token: &str) -> Option<String> {
+    let value = laravel::crypt::decrypt_string(token).ok()?;
+    let (granted, expires) = value.split_once(':')?;
+    let expires = expires.parse::<i64>().ok()?;
+
+    (laravel::now().timestamp().as_second() <= expires).then(|| granted.to_owned())
 }
 
 pub fn grant_is_valid(sqid: &str, grant: &str) -> bool {
-    let Ok(value) = laravel::crypt::decrypt_string(grant) else {
-        return false;
-    };
-
-    let Some((granted_sqid, expires)) = value.split_once(':') else {
-        return false;
-    };
-
-    let Ok(expires) = expires.parse::<i64>() else {
-        return false;
-    };
-
-    granted_sqid == sqid && laravel::now().timestamp().as_second() <= expires
-}
-
-pub fn access_cookie_is_valid(sqid: &str, value: &str) -> bool {
-    grant_is_valid(sqid, value)
-}
-
-pub fn access_cookie_share_id(sqid: &str, value: &str) -> Option<u64> {
-    let value = laravel::crypt::decrypt_string(value).ok()?;
-    let mut parts = value.split(':');
-
-    if parts.next()? != "share" {
-        return None;
-    }
-
-    let share_id = parts.next()?.parse::<u64>().ok()?;
-    let granted_sqid = parts.next()?;
-    let expires = parts.next()?.parse::<i64>().ok()?;
-
-    if parts.next().is_some() {
-        return None;
-    }
-
-    (granted_sqid == sqid && laravel::now().timestamp().as_second() <= expires).then_some(share_id)
+    grant_identifier(grant).as_deref() == Some(sqid)
 }
 
 pub fn share_url(token: &str) -> String {

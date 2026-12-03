@@ -1,5 +1,5 @@
 use app::models::{AgentToken, Artifact, User};
-use app::support::artifacts::{access_cookie_value, grant_url, grant_url_for};
+use app::support::artifacts::{grant_url, grant_url_for};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
@@ -275,17 +275,28 @@ async fn private_artifacts_require_a_grant(app: Application) -> laravel::Result<
         .expect("the grant URL uses the configured artifacts origin");
 
     let granted = app.get(grant_path).await;
-    granted.assert_redirect_to(&path);
-    let cookie = granted.cookie("af_access").expect("the grant sets an access cookie");
+    granted
+        .assert_header("cache-control", "no-store")
+        .assert_header("referrer-policy", "no-referrer")
+        .assert_header_contains("location", "/_p/");
+    assert!(granted.cookie("af_access").is_none());
+    let target = granted.header("location").expect("the grant redirects").to_owned();
 
-    app.get(&path)
-        .cookie("af_access", &cookie)
-        .await
-        .assert_ok()
-        .assert_see("private second");
+    app.get(&target).await.assert_ok().assert_see("private second");
 
-    app.get(&first)
-        .cookie("af_access", &cookie)
+    let version_target = first.clone();
+    let url = app
+        .scope(async || grant_url_for(&sqid, Some(&version_target)))
+        .await?;
+    let grant_path = url
+        .strip_prefix("http://localhost:8000")
+        .expect("the grant URL uses the configured artifacts origin");
+
+    let granted = app.get(grant_path).await;
+    granted.assert_header_contains("location", "/secret/v/1/");
+    let target = granted.header("location").expect("the grant redirects").to_owned();
+
+    app.get(&target)
         .await
         .assert_ok()
         .assert_see("private")
@@ -327,14 +338,11 @@ async fn grants_can_target_an_old_private_version(app: Application) -> laravel::
         .expect("the grant URL uses the configured artifacts origin");
 
     let granted = app.get(grant_path).await;
-    granted.assert_redirect_to(&path);
-    let cookie = granted.cookie("af_access").expect("the grant sets an access cookie");
+    granted.assert_header_contains("location", "/secret/v/1/");
+    assert!(granted.cookie("af_access").is_none());
+    let target = granted.header("location").expect("the grant redirects").to_owned();
 
-    app.get(&path)
-        .cookie("af_access", &cookie)
-        .await
-        .assert_ok()
-        .assert_see("first");
+    app.get(&target).await.assert_ok().assert_see("first");
 
     Ok(())
 }
@@ -451,14 +459,21 @@ async fn public_urls_canonicalize_the_slug_and_trailing_slash(app: Application) 
 
     app.get(format!("/a/{sqid}/another-slug/"))
         .await
-        .assert_redirect_to(&path);
-    app.get(format!("/a/{sqid}/")).await.assert_redirect_to(&path);
+        .assert_not_found();
+    app.get(format!("/a/{sqid}/another-slug/index.html"))
+        .await
+        .assert_not_found();
+    app.get(format!("/a/{sqid}/")).await.assert_not_found();
+    app.get(format!("/a/{sqid}")).await.assert_not_found();
     app.get(format!("/a/{sqid}/site")).await.assert_redirect_to(&path);
 
     let version = artifact.version_path(1);
     app.get(format!("/a/{sqid}/another-slug/v/1/"))
         .await
-        .assert_redirect_to(&version);
+        .assert_not_found();
+    app.get(format!("/a/{sqid}/another-slug/v/1/index.html"))
+        .await
+        .assert_not_found();
     app.get(format!("/a/{sqid}/site/v/1"))
         .await
         .assert_redirect_to(&version);
@@ -470,20 +485,37 @@ async fn public_urls_canonicalize_the_slug_and_trailing_slash(app: Application) 
 }
 
 #[laravel::test]
-async fn access_cookie_values_are_bound_to_their_artifact(app: Application) -> laravel::Result<()> {
-    let (valid, other) = app
-        .scope(async || {
-            let value = access_cookie_value("secret")?;
+async fn grant_tokens_are_bound_to_their_artifact(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let token = agent_token(&user).await?;
 
-            Ok::<_, laravel::Error>((
-                app::support::artifacts::access_cookie_is_valid("secret", &value),
-                app::support::artifacts::access_cookie_is_valid("other", &value),
-            ))
-        })
-        .await?;
+    for slug in ["secret", "other"] {
+        let mut payload = page(slug);
+        payload["visibility"] = json!("private");
 
-    assert!(valid);
-    assert!(!other);
+        app.put(format!("/api/artifacts/{slug}"))
+            .token(&token)
+            .json(payload)
+            .await
+            .assert_created();
+    }
+
+    let secret = published(&user, "secret").await?;
+    let other = published(&user, "other").await?;
+    let sqid = secret.sqid();
+
+    let url = app.scope(async || grant_url(&sqid)).await?;
+    let grant_path = url
+        .strip_prefix("http://localhost:8000")
+        .expect("the grant URL uses the configured artifacts origin");
+
+    let granted = app.get(grant_path).await;
+    let target = granted.header("location").expect("the grant redirects").to_owned();
+    let cross_artifact = target.replace("/secret/", "/other/");
+
+    app.get(&target).await.assert_ok().assert_see("secret");
+    app.get(&cross_artifact).await.assert_not_found();
+    app.get(other.public_path()).await.assert_not_found();
 
     Ok(())
 }
