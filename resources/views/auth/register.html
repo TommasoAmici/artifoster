@@ -1,0 +1,26 @@
+{% extends "layouts.app" %}
+
+{% block title %}Create an account — {{ app_name }}{% endblock %}
+
+{% block body %}
+    <section class="mx-auto flex w-full max-w-md flex-col justify-center px-6 py-20 sm:px-8">
+        <p class="text-xs font-medium uppercase tracking-[0.22em] text-[#706f6c]">New account</p>
+        <h1 class="mt-5 font-serif text-5xl leading-none tracking-tight">Create with a passkey</h1>
+        <p class="mt-5 text-sm leading-relaxed text-[#706f6c]">
+            No password and no email needed. Your passkey is the account. You can add SSH keys and more passkeys later.
+        </p>
+
+        <form id="register-form" class="mt-8 space-y-4">
+            <label class="block text-xs font-medium" for="name">Your name</label>
+            <input id="name" name="name" autocomplete="name" class="w-full rounded-xl border border-[#1b1b18]/15 bg-white px-4 py-3 text-sm outline-none transition focus:border-[#1b1b18]/40">
+            <button type="submit" class="w-full rounded-full bg-[#1b1b18] px-5 py-3 text-xs font-medium uppercase tracking-[0.14em] text-[#faf9f6] transition hover:bg-[#33322e]">
+                Create account
+            </button>
+            <p id="register-error" class="hidden text-xs text-red-700"></p>
+        </form>
+
+        <p class="mt-6 text-sm text-[#706f6c]">
+            Already have an account? <a href="/login" class="underline decoration-[#1b1b18]/20 underline-offset-4 hover:text-[#1b1b18]">Sign in</a>.
+        </p>
+    </section>
+{% endblock %}

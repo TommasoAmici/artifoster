@@ -1,0 +1,164 @@
+use laravel::testing::prelude::*;
+use url::Url;
+use webauthn_authenticator_rs::WebauthnAuthenticator;
+use webauthn_authenticator_rs::softpasskey::SoftPasskey;
+use webauthn_rs::prelude::{CreationChallengeResponse, RequestChallengeResponse};
+
+fn origin() -> Url {
+    Url::parse("http://localhost:8000").expect("the test app uses localhost")
+}
+
+#[laravel::test]
+async fn a_passkey_can_create_an_account_and_sign_in_again(app: Application) -> laravel::Result<()> {
+    let mut authenticator = SoftPasskey::new(true);
+
+    let options = app
+        .post("/webauthn/register/options")
+        .json(json!({ "name": "Passkey User" }))
+        .await;
+
+    options.assert_ok();
+
+    let creation: CreationChallengeResponse = serde_json::from_value(options.json()).unwrap();
+    let credential = authenticator
+        .do_registration(origin(), creation)
+        .expect("the soft passkey registers");
+
+    let verified = app
+        .post("/webauthn/register/verify")
+        .with_cookies_from(&options)
+        .json(serde_json::to_value(credential).unwrap())
+        .await;
+
+    verified.assert_ok();
+
+    app.get("/dashboard")
+        .with_cookies_from(&verified)
+        .await
+        .assert_ok()
+        .assert_see("Artifacts");
+
+    app.assert_database_count("users", 1).await;
+    app.assert_database_count("passkeys", 1).await;
+
+    let options = app.post("/webauthn/login/options").await;
+    options.assert_ok();
+
+    let request: RequestChallengeResponse = serde_json::from_value(options.json()).unwrap();
+    let credential = authenticator
+        .do_authentication(origin(), request)
+        .expect("the soft passkey authenticates");
+
+    let logged_in = app
+        .post("/webauthn/login/verify")
+        .with_cookies_from(&options)
+        .json(serde_json::to_value(credential).unwrap())
+        .await;
+
+    logged_in.assert_ok();
+
+    app.get("/dashboard").with_cookies_from(&logged_in).await.assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_signed_in_user_can_add_another_passkey(app: Application) -> laravel::Result<()> {
+    let mut first = SoftPasskey::new(true);
+    let options = app
+        .post("/webauthn/register/options")
+        .json(json!({ "name": "Two Passkeys" }))
+        .await;
+    let creation: CreationChallengeResponse = serde_json::from_value(options.json()).unwrap();
+    let credential = first
+        .do_registration(origin(), creation)
+        .expect("the first passkey registers");
+
+    let verified = app
+        .post("/webauthn/register/verify")
+        .with_cookies_from(&options)
+        .json(serde_json::to_value(credential).unwrap())
+        .await;
+    verified.assert_ok();
+
+    let mut second = SoftPasskey::new(true);
+    let options = app
+        .post("/webauthn/passkeys/options")
+        .with_cookies_from(&verified)
+        .await;
+    options.assert_ok();
+
+    let creation: CreationChallengeResponse = serde_json::from_value(options.json()).unwrap();
+    let credential = second
+        .do_registration(origin(), creation)
+        .expect("the second passkey registers");
+
+    let added = app
+        .post("/webauthn/passkeys/verify")
+        .with_cookies_from(&options)
+        .json(serde_json::to_value(credential).unwrap())
+        .await;
+    added.assert_ok();
+
+    app.assert_database_count("passkeys", 2).await;
+    app.assert_database_count("users", 1).await;
+
+    app.get("/account")
+        .with_cookies_from(&verified)
+        .await
+        .assert_ok()
+        .assert_see("Passkeys");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_registration_challenge_cannot_be_replayed(app: Application) {
+    let mut authenticator = SoftPasskey::new(true);
+
+    let options = app
+        .post("/webauthn/register/options")
+        .json(json!({ "name": "Passkey User" }))
+        .await;
+
+    let creation: CreationChallengeResponse = serde_json::from_value(options.json()).unwrap();
+    let credential = authenticator
+        .do_registration(origin(), creation)
+        .expect("the soft passkey registers");
+    let payload = serde_json::to_value(credential).unwrap();
+
+    app.post("/webauthn/register/verify")
+        .with_cookies_from(&options)
+        .json(payload.clone())
+        .await
+        .assert_ok();
+
+    app.post("/webauthn/register/verify")
+        .with_cookies_from(&options)
+        .json(payload)
+        .await
+        .assert_bad_request();
+}
+
+#[laravel::test]
+async fn login_options_report_when_no_passkeys_exist(app: Application) {
+    app.post("/webauthn/login/options")
+        .await
+        .assert_not_found()
+        .assert_json_path("error", "no_passkeys");
+}
+
+#[laravel::test]
+async fn the_login_page_offers_passkeys(app: Application) {
+    app.get("/login")
+        .await
+        .assert_ok()
+        .assert_see("passkey")
+        .assert_see("SSH key");
+
+    app.get("/register")
+        .await
+        .assert_ok()
+        .assert_view_is("auth.register")
+        .assert_see("Create with a passkey");
+}

@@ -1,24 +1,22 @@
-use laravel::auth::social::Provider;
 use laravel::auth::{Authenticatable, RememberToken};
 use laravel::hash::PasswordHash;
 use laravel::model::{Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
-use crate::models::{AgentToken, Artifact};
+use crate::models::{AgentToken, Artifact, Passkey, SshKey};
 
 #[model]
 #[derive(Authenticatable)]
 pub struct User {
     pub id: u64,
     pub name: String,
-    pub email: String,
+    pub email: Option<String>,
     pub email_verified_at: Option<Timestamp>,
     #[serde(skip)]
     pub password: Option<PasswordHash>,
     #[serde(skip)]
     pub remember_token: Option<RememberToken>,
-    pub provider: Option<Provider>,
-    pub provider_id: Option<String>,
+    pub webauthn_user_handle: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
@@ -26,6 +24,10 @@ pub struct User {
     pub artifacts: HasMany<Artifact>,
     #[has_many]
     pub agent_tokens: HasMany<AgentToken>,
+    #[has_many]
+    pub passkeys: HasMany<Passkey>,
+    #[has_many]
+    pub ssh_keys: HasMany<SshKey>,
 }
 
 #[factory(User)]

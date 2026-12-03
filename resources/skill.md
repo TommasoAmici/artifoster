@@ -15,42 +15,67 @@ best default. Split files only when it keeps the source readable.
 
 ## Log in with the user
 
-Do not ask the user for a password or an API key. Start a device login and let
-them approve it in their browser.
+Do not ask the user for a password or an API key. There are two ways to log in:
+an SSH key (best when you can run commands on the user's machine), or a device
+code the user approves in the browser.
 
-1. Start a login:
+### Option A: an SSH key
 
-   ```http
-   POST %BASE_URL%/api/agent/login
-   Content-Type: application/json
+Download the helper and run it with a key the user already owns:
 
-   { "name": "Claude Code" }
-   ```
+```sh
+curl -fsSL %BASE_URL%/artifoster-login.py -o /tmp/artifoster-login.py
+python3 /tmp/artifoster-login.py --server %BASE_URL% --key ~/.ssh/id_ed25519
+```
 
-   The response contains `device_code`, `user_code`, `verification_url`,
-   `expires_in`, and `interval`.
+The script prints JSON. Give `browser_url` to the user so they can open a signed-in
+session, and keep `token` for the API. The token is the same one used in the
+`Authorization: Bearer` header below.
 
-2. Show the user `verification_url` and tell them to approve the request. If they
-   are not signed in, the page asks them to sign in first.
+If the server answers `unknown_key`, the key is not linked yet. Ask the user to
+open `%BASE_URL%/register` and create an account with a passkey. Then, on the
+Account page, they choose **Link an SSH key** and give you the one-time code.
+Run the helper again with `--link-code CODE`.
 
-3. Poll every `interval` seconds:
+The protocol is simple if the helper is unavailable: `POST /api/ssh/challenges`
+with `{"name":"...","public_key":"..."}`, sign `challenge` with
+`ssh-keygen -Y sign -f KEY -n NAMESPACE`, then `POST /api/ssh/login` with
+`{"challenge":"...","signature":"..."}`. Linking uses
+`POST /api/ssh/keys/link` and the namespace returned by the challenge.
 
-   ```http
-   POST %BASE_URL%/api/agent/login/token
-   Content-Type: application/json
+### Option B: a device code
 
-   { "device_code": "dc_..." }
-   ```
+Use this when you cannot access an SSH key. Start a login:
 
-   While the user decides, the response is `202` with `{ "status": "pending" }`.
-   Once approved, it returns:
+```http
+POST %BASE_URL%/api/agent/login
+Content-Type: application/json
 
-   ```json
-   { "token": "af_...", "token_type": "Bearer", "token_id": 7 }
-   ```
+{ "name": "Claude Code" }
+```
 
-   Keep the token in the agent's own credential store. Do not print it into chat
-   logs or commit it. If the code expires, start a new login.
+The response contains `device_code`, `user_code`, `verification_url`,
+`expires_in`, and `interval`. Show `verification_url` to the user. If they are not
+signed in, the page asks them to sign in with a passkey or SSH key first.
+
+Poll every `interval` seconds:
+
+```http
+POST %BASE_URL%/api/agent/login/token
+Content-Type: application/json
+
+{ "device_code": "dc_..." }
+```
+
+While the user decides, the response is `202` with `{ "status": "pending" }`.
+Once approved, it returns:
+
+```json
+{ "token": "af_...", "token_type": "Bearer", "token_id": 7 }
+```
+
+Keep the token in the agent's own credential store. Do not print it into chat
+logs or commit it. If the code expires, start a new login.
 
 ## Publish or update an artifact
 

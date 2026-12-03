@@ -1,26 +1,55 @@
 use laravel::auth::{Authenticate, RedirectIfAuthenticated};
-use laravel::http::middleware::PreventRequestForgery;
+use laravel::http::middleware::{PreventRequestForgery, Throttle};
 use laravel::prelude::*;
 
-use crate::http::handlers::{activations, agent_tokens, auth, dashboard, manage_artifacts, skill, welcome};
+use crate::http::handlers::{
+    account, activations, agent_tokens, auth, dashboard, login_links, manage_artifacts, passkeys, skill, ssh_keys,
+    welcome,
+};
 use crate::http::middleware::share_user;
 
 pub fn routes(route: &mut Router) {
     route.middleware(share_user).group(|route| {
         route.get("/", welcome::show);
         route.get("/skill.md", skill::show);
+        route.get("/artifoster-login.py", skill::script);
 
         route.middleware(RedirectIfAuthenticated).group(|route| {
             route.get("/login", auth::show_login);
-            route.get("/auth/{provider}/redirect", auth::redirect);
-            route.get("/auth/{provider}/callback", auth::callback);
+            route.get("/register", passkeys::register_page);
+
+            route
+                .post("/webauthn/register/options", passkeys::register_options)
+                .middleware(Throttle::per_minute(30));
+            route
+                .post("/webauthn/register/verify", passkeys::register_verify)
+                .middleware(Throttle::per_minute(30));
+            route
+                .post("/webauthn/login/options", passkeys::login_options)
+                .middleware(Throttle::per_minute(30));
+            route
+                .post("/webauthn/login/verify", passkeys::login_verify)
+                .middleware(Throttle::per_minute(30));
         });
 
-        route.post("/login/dev", auth::dev_login);
+        route.get("/login/link/{token}", login_links::show);
         route.post("/logout", auth::logout);
 
         route.middleware(Authenticate).group(|route| {
             route.get("/dashboard", dashboard::show);
+
+            route.get("/account", account::show);
+            route.put("/account", account::update);
+            route.post("/account/ssh-link-codes", account::create_ssh_link_code);
+            route.delete("/ssh-keys/{ssh_key}", ssh_keys::destroy);
+
+            route
+                .post("/webauthn/passkeys/options", passkeys::add_options)
+                .middleware(Throttle::per_minute(30));
+            route
+                .post("/webauthn/passkeys/verify", passkeys::add_verify)
+                .middleware(Throttle::per_minute(30));
+            route.delete("/passkeys/{passkey}", passkeys::destroy);
 
             route.get("/artifacts/{artifact}", manage_artifacts::show);
             route.put("/artifacts/{artifact}", manage_artifacts::update);

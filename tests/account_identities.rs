@@ -1,0 +1,108 @@
+use app::models::{SshLinkCode, User};
+use laravel::model::create;
+use laravel::testing::prelude::*;
+use laravel::time::ToSpan;
+use ssh_key::{HashAlg, LineEnding, PrivateKey, PublicKey};
+use url::Url;
+use webauthn_authenticator_rs::WebauthnAuthenticator;
+use webauthn_authenticator_rs::softpasskey::SoftPasskey;
+use webauthn_rs::prelude::{CreationChallengeResponse, RequestChallengeResponse};
+
+const PRIVATE_KEY: &str = include_str!("fixtures/ssh_login_test");
+const PUBLIC_KEY: &str = include_str!("fixtures/ssh_login_test.pub");
+
+fn origin() -> Url {
+    Url::parse("http://localhost:8000").expect("the test app uses localhost")
+}
+
+fn public_key() -> String {
+    PublicKey::from_openssh(PUBLIC_KEY)
+        .expect("the fixture is a public key")
+        .to_openssh()
+        .expect("the key encodes")
+}
+
+fn sign(namespace: &str, challenge: &str) -> String {
+    let key = PrivateKey::from_openssh(PRIVATE_KEY).expect("the fixture is a private key");
+
+    key.sign(namespace, HashAlg::Sha512, challenge.as_bytes())
+        .expect("the key signs")
+        .to_pem(LineEnding::LF)
+        .expect("the signature encodes")
+}
+
+#[laravel::test]
+async fn a_passkey_and_an_ssh_key_open_the_same_account(app: Application) -> laravel::Result<()> {
+    let mut authenticator = SoftPasskey::new(true);
+
+    let options = app
+        .post("/webauthn/register/options")
+        .json(json!({ "name": "Same Account" }))
+        .await;
+    let creation: CreationChallengeResponse = serde_json::from_value(options.json()).unwrap();
+    let credential = authenticator
+        .do_registration(origin(), creation)
+        .expect("the passkey registers");
+
+    app.post("/webauthn/register/verify")
+        .with_cookies_from(&options)
+        .json(serde_json::to_value(credential).unwrap())
+        .await
+        .assert_ok();
+
+    let user = User::query().first().await?.expect("the passkey created a user");
+    let code = "LINKCODE";
+    let code = format!("{}-{}", &code[..4], &code[4..]);
+
+    create!(SshLinkCode {
+        user_id: user.id,
+        code_hash: SshLinkCode::hash(&code),
+        expires_at: laravel::now().plus(10.minutes()).timestamp(),
+    })
+    .await?;
+
+    let started = app
+        .post("/api/ssh/challenges")
+        .json(json!({
+            "name": "Link this key",
+            "public_key": public_key(),
+            "link_code": code,
+        }))
+        .await;
+    let challenge = started.json()["challenge"].as_str().unwrap().to_owned();
+    let signature = sign("artifoster-key-link@v1", &challenge);
+
+    app.post("/api/ssh/keys/link")
+        .json(json!({ "challenge": challenge, "signature": signature }))
+        .await
+        .assert_ok();
+
+    let started = app
+        .post("/api/ssh/challenges")
+        .json(json!({ "name": "SSH login", "public_key": public_key() }))
+        .await;
+    let challenge = started.json()["challenge"].as_str().unwrap().to_owned();
+    let signature = sign("artifoster-login@v1", &challenge);
+
+    app.post("/api/ssh/login")
+        .json(json!({ "challenge": challenge, "signature": signature }))
+        .await
+        .assert_ok()
+        .assert_json_path("user.id", user.id);
+
+    let options = app.post("/webauthn/login/options").await;
+    let request: RequestChallengeResponse = serde_json::from_value(options.json()).unwrap();
+    let credential = authenticator
+        .do_authentication(origin(), request)
+        .expect("the passkey authenticates");
+
+    app.post("/webauthn/login/verify")
+        .with_cookies_from(&options)
+        .json(serde_json::to_value(credential).unwrap())
+        .await
+        .assert_ok();
+
+    app.assert_database_count("users", 1).await;
+
+    Ok(())
+}
