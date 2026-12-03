@@ -12,6 +12,16 @@ fn origin() -> Url {
     Url::parse("http://localhost:8000").expect("the test app uses localhost")
 }
 
+/// SoftPasskey does not implement resident credentials. The server still
+/// requires them; downgrade only the test client's copy of the options.
+fn soft_creation(options: &serde_json::Value) -> CreationChallengeResponse {
+    let mut value = options.clone();
+    value["publicKey"]["authenticatorSelection"]["residentKey"] = json!("preferred");
+    value["publicKey"]["authenticatorSelection"]["requireResidentKey"] = json!(false);
+
+    serde_json::from_value(value).expect("the creation options decode")
+}
+
 #[laravel::test]
 async fn a_passkey_can_create_an_account_and_sign_in_again(app: Application) -> laravel::Result<()> {
     let mut authenticator = SoftPasskey::new(true);
@@ -22,8 +32,12 @@ async fn a_passkey_can_create_an_account_and_sign_in_again(app: Application) -> 
         .await;
 
     options.assert_ok();
+    assert_eq!(
+        options.json()["publicKey"]["authenticatorSelection"]["residentKey"],
+        json!("required")
+    );
 
-    let creation: CreationChallengeResponse = serde_json::from_value(options.json()).unwrap();
+    let creation = soft_creation(&options.json());
     let credential = authenticator
         .do_registration(origin(), creation)
         .expect("the soft passkey registers");
@@ -69,55 +83,13 @@ async fn a_passkey_can_create_an_account_and_sign_in_again(app: Application) -> 
 }
 
 #[laravel::test]
-async fn saved_passkeys_can_still_sign_in(app: Application) -> laravel::Result<()> {
-    let mut authenticator = SoftPasskey::new(true);
-
-    let options = app
-        .post("/webauthn/register/options")
-        .json(json!({ "name": "Legacy Passkey" }))
-        .await;
-    let creation: CreationChallengeResponse = serde_json::from_value(options.json()).unwrap();
-    let credential = authenticator
-        .do_registration(origin(), creation)
-        .expect("the soft passkey registers");
-
-    app.post("/webauthn/register/verify")
-        .with_cookies_from(&options)
-        .json(serde_json::to_value(credential).unwrap())
-        .await
-        .assert_ok();
-
-    let options = app.post("/webauthn/login/options/saved").await;
-    options.assert_ok();
-
-    let payload = options.json();
-    let listed = payload["publicKey"]["allowCredentials"]
-        .as_array()
-        .is_some_and(|credentials| !credentials.is_empty());
-    assert!(listed, "the saved fallback lists existing credentials");
-
-    let request: RequestChallengeResponse = serde_json::from_value(payload).unwrap();
-    let credential = authenticator
-        .do_authentication(origin(), request)
-        .expect("the soft passkey authenticates");
-
-    app.post("/webauthn/login/verify")
-        .with_cookies_from(&options)
-        .json(serde_json::to_value(credential).unwrap())
-        .await
-        .assert_ok();
-
-    Ok(())
-}
-
-#[laravel::test]
 async fn a_signed_in_user_can_add_another_passkey(app: Application) -> laravel::Result<()> {
     let mut first = SoftPasskey::new(true);
     let options = app
         .post("/webauthn/register/options")
         .json(json!({ "name": "Two Passkeys" }))
         .await;
-    let creation: CreationChallengeResponse = serde_json::from_value(options.json()).unwrap();
+    let creation = soft_creation(&options.json());
     let credential = first
         .do_registration(origin(), creation)
         .expect("the first passkey registers");
@@ -136,7 +108,7 @@ async fn a_signed_in_user_can_add_another_passkey(app: Application) -> laravel::
         .await;
     options.assert_ok();
 
-    let creation: CreationChallengeResponse = serde_json::from_value(options.json()).unwrap();
+    let creation = soft_creation(&options.json());
     let credential = second
         .do_registration(origin(), creation)
         .expect("the second passkey registers");
@@ -169,7 +141,7 @@ async fn a_registration_challenge_cannot_be_replayed(app: Application) {
         .json(json!({ "name": "Passkey User" }))
         .await;
 
-    let creation: CreationChallengeResponse = serde_json::from_value(options.json()).unwrap();
+    let creation = soft_creation(&options.json());
     let credential = authenticator
         .do_registration(origin(), creation)
         .expect("the soft passkey registers");

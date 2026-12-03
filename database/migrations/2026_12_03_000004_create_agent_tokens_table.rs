@@ -8,6 +8,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             table.string("name");
             table.string("token_hash").unique();
             table.timestamp("last_used_at").nullable();
+            table.timestamp("expires_at");
             table.timestamps();
 
             table.index("user_id");

@@ -177,6 +177,7 @@ pub async fn login(Json(input): Json<VerifyRequest>) -> laravel::Result<Response
         name: format!("SSH: {}", key.label),
         token_hash: AgentToken::hash(&plaintext),
         last_used_at: laravel::now(),
+        expires_at: laravel::now().plus(90.days()).timestamp(),
         user: &user,
     })
     .await?;

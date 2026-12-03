@@ -41,8 +41,9 @@ with an SSH key, and any number of sign-in methods can be attached to it.
   HTTP; in production the site must be served over HTTPS. The relying party
   defaults to `APP_URL`; set `WEBAUTHN_RP_ID`, `WEBAUTHN_RP_ORIGIN`, and
   `WEBAUTHN_RP_NAME` when the public origin differs from the internal one.
-  New passkeys are discoverable; if an older passkey does not appear in the
-  system picker, use **Sign in with a saved one** on the login page.
+  Registration requires a discoverable (resident) credential, so the
+  usernameless picker can find it. Use an authenticator that supports passkeys;
+  a plain security key that cannot store resident credentials will be rejected.
 - **SSH keys** log in on their own; a new key creates an account. To attach a key
   to an existing account, the agent runs the helper with `--bootstrap`; the user
   only opens the approval URL and approves with their passkey, and the key is
@@ -89,10 +90,10 @@ combines a random public id with the slug, such as
 The main URL always serves the latest version. Every previous version stays
 available at `/a/{public_id}/{slug}/v/{version}/`, including its own entry point
 and files, so an old link never changes underneath the person using it. Public
-versioned URLs are immutable and cached for a year; unlisted and private versions
-are sent with `no-store`. The main URL asks the browser to revalidate. Updates
-that only change a title, description or visibility do not create a new version.
-Older `/a/{sqid}` links from before public ids are not valid.
+responses ask browsers and caches to revalidate (`max-age=0`); unlisted and
+private responses are `no-store`. Versioned URLs are stable, not immutable, so
+switching an artifact to private takes effect on the next request. Updates that
+only change a title, description or visibility do not create a new version.
 
 ## Sharing private artifacts
 
@@ -101,9 +102,9 @@ plain URL. Its page in the console offers **Share privately**: create a link tha
 grants anyone holding it access without an account. Choose a 24-hour, 7-day,
 30-day or non-expiring link, and revoke any link later from the same page.
 
-Share links are stored hashed for lookup, with the link itself encrypted so it
-can be copied again later, and they are bound to the artifact origin. Opening
-one redirects to a `/_p/{token}/{slug}/` capability URL. The server re-checks the
+Share links are stored only as a hash; the link is shown once when it is created
+and cannot be displayed again. It is bound to the artifact origin. Opening one
+redirects to a `/_p/{token}/{slug}/` capability URL. The server re-checks the
 share on every request, so revoking the link returns 404 on the next request.
 No ambient cookie is used, so one artifact cannot read another artifact's private
 content. Share links survive new versions, and changing an artifact's visibility
@@ -124,7 +125,8 @@ The preferred path is an SSH key:
 
 Agents without SSH access can still use the device-code flow: `POST
 /api/agent/login`, the user approves the code while signed in, and the agent
-polls `POST /api/agent/login/token`. Tokens are stored hashed.
+polls `POST /api/agent/login/token`. Tokens are stored hashed and expire after
+90 days; reconnect to mint a new one.
 
 The full API, including file formats and visibility rules, is served at
 `/skill.md` and in [`resources/skill.md`](resources/skill.md). The helper script is

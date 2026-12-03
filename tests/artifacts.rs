@@ -2,6 +2,7 @@ use app::models::{AgentToken, Artifact, User};
 use app::support::artifacts::{grant_url, grant_url_for};
 use laravel::model::create;
 use laravel::testing::prelude::*;
+use laravel::time::ToSpan;
 
 async fn agent_token(user: &User) -> laravel::Result<String> {
     let token = AgentToken::generate();
@@ -9,11 +10,30 @@ async fn agent_token(user: &User) -> laravel::Result<String> {
     create!(AgentToken {
         name: "Test agent",
         token_hash: AgentToken::hash(&token),
+        expires_at: laravel::now().plus(90.days()).timestamp(),
         user,
     })
     .await?;
 
     Ok(token)
+}
+
+#[laravel::test]
+async fn expired_agent_tokens_are_rejected(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let token = AgentToken::generate();
+
+    create!(AgentToken {
+        name: "Expired agent",
+        token_hash: AgentToken::hash(&token),
+        expires_at: laravel::now().minus(1.minutes()).timestamp(),
+        user: &user,
+    })
+    .await?;
+
+    app.get("/api/artifacts").token(&token).await.assert_unauthorized();
+
+    Ok(())
 }
 
 async fn published(user: &User, slug: &str) -> laravel::Result<Artifact> {
@@ -113,7 +133,7 @@ async fn publishing_again_keeps_the_previous_version_available(app: Application)
         .await
         .assert_ok()
         .assert_see("second")
-        .assert_header("cache-control", "public, max-age=0, must-revalidate");
+        .assert_header("cache-control", "private, no-store");
     app.get(artifact.version_path(3)).await.assert_not_found();
 
     app.assert_database_count("artifacts", 1).await;
@@ -124,7 +144,7 @@ async fn publishing_again_keeps_the_previous_version_available(app: Application)
 }
 
 #[laravel::test]
-async fn public_versioned_responses_stay_immutable(app: Application) -> laravel::Result<()> {
+async fn public_versioned_responses_revalidate(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let token = agent_token(&user).await?;
 
@@ -142,7 +162,7 @@ async fn public_versioned_responses_stay_immutable(app: Application) -> laravel:
     app.get(artifact.version_path(1))
         .await
         .assert_ok()
-        .assert_header("cache-control", "public, max-age=31536000, immutable");
+        .assert_header("cache-control", "public, max-age=0, must-revalidate");
     app.get(artifact.public_path())
         .await
         .assert_ok()

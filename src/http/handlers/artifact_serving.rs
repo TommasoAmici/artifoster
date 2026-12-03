@@ -69,7 +69,7 @@ pub async fn private_entry(
 
     let version = latest_version(&artifact).await?;
 
-    serve(&artifact, &version, false, None, &request).await
+    serve(&artifact, &version, None, &request).await
 }
 
 pub async fn private_versioned_entry(
@@ -89,7 +89,7 @@ pub async fn private_versioned_entry(
             .into_response());
     }
 
-    serve(&artifact, &artifact_version, true, None, &request).await
+    serve(&artifact, &artifact_version, None, &request).await
 }
 
 pub async fn private_file(
@@ -104,7 +104,7 @@ pub async fn private_file(
 
     let version = latest_version(&artifact).await?;
 
-    serve(&artifact, &version, false, Some(&path), &request).await
+    serve(&artifact, &version, Some(&path), &request).await
 }
 
 pub async fn private_versioned_file(
@@ -119,7 +119,7 @@ pub async fn private_versioned_file(
 
     let artifact_version = find_version(&artifact, version).await?;
 
-    serve(&artifact, &artifact_version, true, Some(&path), &request).await
+    serve(&artifact, &artifact_version, Some(&path), &request).await
 }
 
 pub async fn entry(Params((public_id, slug)): Params<(String, String)>, request: Request) -> laravel::Result<Response> {
@@ -135,7 +135,7 @@ pub async fn entry(Params((public_id, slug)): Params<(String, String)>, request:
 
     let version = latest_version(&artifact).await?;
 
-    serve(&artifact, &version, false, None, &request).await
+    serve(&artifact, &version, None, &request).await
 }
 
 pub async fn versioned_entry(
@@ -153,7 +153,7 @@ pub async fn versioned_entry(
         return Ok(Redirect::to(artifact.version_path(version)).permanent().into_response());
     }
 
-    serve(&artifact, &artifact_version, true, None, &request).await
+    serve(&artifact, &artifact_version, None, &request).await
 }
 
 pub async fn file(
@@ -168,7 +168,7 @@ pub async fn file(
 
     let version = latest_version(&artifact).await?;
 
-    serve(&artifact, &version, false, Some(&path), &request).await
+    serve(&artifact, &version, Some(&path), &request).await
 }
 
 pub async fn versioned_file(
@@ -183,7 +183,7 @@ pub async fn versioned_file(
 
     let artifact_version = find_version(&artifact, version).await?;
 
-    serve(&artifact, &artifact_version, true, Some(&path), &request).await
+    serve(&artifact, &artifact_version, Some(&path), &request).await
 }
 
 fn redirect_to_artifact(target: &str) -> Redirect {
@@ -257,7 +257,6 @@ async fn find_version(artifact: &Artifact, version: i64) -> laravel::Result<Arti
 async fn serve(
     artifact: &Artifact,
     version: &ArtifactVersion,
-    versioned: bool,
     requested: Option<&str>,
     _request: &Request,
 ) -> laravel::Result<Response> {
@@ -274,13 +273,13 @@ async fn serve(
         if !path.contains('.')
             && let Some(entry) = find_file(version, &version.entry_point).await?
         {
-            return Ok(render(artifact, entry, versioned));
+            return Ok(render(artifact, entry));
         }
 
         laravel::abort!(404);
     };
 
-    Ok(render(artifact, file, versioned))
+    Ok(render(artifact, file))
 }
 
 async fn find_file(version: &ArtifactVersion, path: &str) -> laravel::Result<Option<ArtifactFile>> {
@@ -305,23 +304,19 @@ async fn find_file(version: &ArtifactVersion, path: &str) -> laravel::Result<Opt
     Ok(None)
 }
 
-fn render(artifact: &Artifact, file: ArtifactFile, versioned: bool) -> Response {
+fn render(artifact: &Artifact, file: ArtifactFile) -> Response {
     let mut response = Response::new(([(header::CONTENT_TYPE, file.content_type.clone())], file.content));
     response = response
         .with_header("x-content-type-options", "nosniff")
         .with_header("referrer-policy", "no-referrer");
 
-    let private =
-        artifact.visibility == Visibility::Private || (versioned && artifact.visibility == Visibility::Unlisted);
-
-    response = if private {
-        response.with_header("cache-control", "private, no-store")
-    } else if versioned {
-        response.with_header("cache-control", "public, max-age=31536000, immutable")
-    } else if file.content_type.starts_with("text/html") {
+    // Revalidate every public response so switching an artifact to private takes
+    // effect immediately at the origin. Unlisted and private content is never
+    // stored by a shared cache.
+    response = if artifact.visibility == Visibility::Public {
         response.with_header("cache-control", "public, max-age=0, must-revalidate")
     } else {
-        response.with_header("cache-control", "public, max-age=300")
+        response.with_header("cache-control", "private, no-store")
     };
 
     if artifact.visibility != Visibility::Public {

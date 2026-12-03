@@ -26,7 +26,6 @@ struct VersionRow {
 #[derive(Serialize)]
 struct ShareRow {
     id: u64,
-    url: Option<String>,
     expires_at: Option<String>,
     created_at: String,
     last_used_at: Option<String>,
@@ -43,7 +42,11 @@ pub struct EditArtifact {
     visibility: Visibility,
 }
 
-pub async fn show(Authenticated(user): Authenticated<User>, Params(slug): Params<String>) -> laravel::Result<View> {
+pub async fn show(
+    Authenticated(user): Authenticated<User>,
+    Params(slug): Params<String>,
+    session: Session,
+) -> laravel::Result<View> {
     let artifact = find_owned(&user, &slug).await?;
 
     let current = ArtifactVersion::first_where(
@@ -74,6 +77,7 @@ pub async fn show(Authenticated(user): Authenticated<User>, Params(slug): Params
         .get()
         .await?;
 
+    let share_url = session.pull::<String>("share_url");
     let public_url = artifact.share_url();
     let open_url = if artifact.is_private() {
         grant_url_for(&artifact.public_id, Some(&artifact.public_path()))?
@@ -96,6 +100,7 @@ pub async fn show(Authenticated(user): Authenticated<User>, Params(slug): Params
             }).collect::<Vec<_>>(),
             versions,
             shares => shares.iter().map(share_row).collect::<Vec<_>>(),
+            share_url,
             public_url,
             open_url,
         },
@@ -121,7 +126,6 @@ fn version_row(artifact: &Artifact, version: &ArtifactVersion) -> laravel::Resul
 fn share_row(share: &ArtifactShare) -> ShareRow {
     ShareRow {
         id: share.id,
-        url: share.url().ok(),
         expires_at: share.expires_at.as_ref().map(ToString::to_string),
         created_at: share.created_at.to_string(),
         last_used_at: share.last_used_at.as_ref().map(ToString::to_string),

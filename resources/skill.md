@@ -89,7 +89,8 @@ Once approved, it returns:
 ```
 
 Keep the token in the agent's own credential store. Do not print it into chat
-logs or commit it. If the code expires, start a new login.
+logs or commit it. Tokens expire after 90 days; start a new login to mint another.
+If the code expires, start a new login.
 
 ## Publish or update an artifact
 
@@ -99,10 +100,12 @@ other people can publish the same slug under their own URL. It is safe to use th
 same call again after edits.
 
 Sending `files` publishes a new version and keeps the previous one online. The
-main `url` always serves the latest version; `version_url` points at an immutable
+main `url` always serves the latest version; `version_url` points at a stable
 copy of this version at `/a/{public_id}/{slug}/v/{version}/`. The `public_id` is
-a random, unguessable identifier, so URLs are not enumerable. Relative assets
-keep working inside that version because they resolve under the versioned path.
+a random, unguessable identifier, so URLs are not enumerable. Public responses
+ask caches to revalidate; unlisted and private responses are not cached. Relative
+assets keep working inside that version because they resolve under the versioned
+path.
 
 ```http
 PUT %BASE_URL%/api/artifacts/inches-to-cm

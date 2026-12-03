@@ -28,9 +28,6 @@ pub fn routes(route: &mut Router) {
                 .post("/webauthn/login/options", passkeys::login_options)
                 .middleware(Throttle::per_minute(30));
             route
-                .post("/webauthn/login/options/saved", passkeys::login_options_saved)
-                .middleware(Throttle::per_minute(5));
-            route
                 .post("/webauthn/login/verify", passkeys::login_verify)
                 .middleware(Throttle::per_minute(30));
         });
