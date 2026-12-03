@@ -65,30 +65,17 @@ pub async fn start(Json(input): Json<StartRequest>) -> laravel::Result<Response>
                 600,
             )
         }
-        None => {
-            let Some(key) = &existing else {
-                return Ok(Response::new((
-                    StatusCode::FORBIDDEN,
-                    Json(json!({
-                        "error": "unknown_key",
-                        "message": "This SSH key isn't linked to an account yet. Sign in, then add it from your account page.",
-                        "account_url": format!("{}/account", laravel::config().app.url.trim_end_matches('/')),
-                    })),
-                )));
-            };
-
-            if !key.is_active() {
-                laravel::abort!(403, "That SSH key has been revoked.");
-            }
-
-            (
+        None => match &existing {
+            Some(key) if key.is_active() => (
                 SshChallengeKind::Login,
                 Some(key.user_id),
                 LOGIN_NAMESPACE,
                 5.minutes(),
                 300,
-            )
-        }
+            ),
+            Some(_) => laravel::abort!(403, "That SSH key has been revoked."),
+            None => (SshChallengeKind::Enroll, None, LOGIN_NAMESPACE, 10.minutes(), 600),
+        },
     };
 
     let nonce = laravel::str::random(64);
@@ -119,7 +106,7 @@ pub async fn login(Json(input): Json<VerifyRequest>) -> laravel::Result<Response
         invalid!(challenge => "That challenge doesn't exist. Start the login again.");
     };
 
-    if challenge.kind != SshChallengeKind::Login
+    if !matches!(challenge.kind, SshChallengeKind::Login | SshChallengeKind::Enroll)
         || challenge.is_expired()
         || challenge.is_consumed()
         || challenge.is_locked()
@@ -144,8 +131,23 @@ pub async fn login(Json(input): Json<VerifyRequest>) -> laravel::Result<Response
         )));
     }
 
-    let Some(mut key) = SshKey::find_active(&challenge.fingerprint).await? else {
-        laravel::abort!(403, "This SSH key is no longer linked to an account.");
+    let mut key = match SshKey::find_active(&challenge.fingerprint).await? {
+        Some(key) => key,
+        None if challenge.kind == SshChallengeKind::Enroll => {
+            let user = create!(User {
+                name: &challenge.key_label,
+            })
+            .await?;
+
+            create!(SshKey {
+                fingerprint: &challenge.fingerprint,
+                public_key: &challenge.public_key,
+                label: &challenge.key_label,
+                user: &user,
+            })
+            .await?
+        }
+        None => laravel::abort!(403, "This SSH key is no longer linked to an account."),
     };
 
     let user = User::find(key.user_id).await?.or_abort(404)?;

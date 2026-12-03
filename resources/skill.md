@@ -32,10 +32,10 @@ The script prints JSON. Give `browser_url` to the user so they can open a signed
 session, and keep `token` for the API. The token is the same one used in the
 `Authorization: Bearer` header below.
 
-If the server answers `unknown_key`, the key is not linked yet. Ask the user to
-open `%BASE_URL%/register` and create an account with a passkey. Then, on the
-Account page, they choose **Link an SSH key** and give you the one-time code.
-Run the helper again with `--link-code CODE`.
+A new SSH key creates an account on its first successful login. To attach the key
+to an account that already exists instead, ask the user to open the Account page,
+choose **Link an SSH key**, and give you the one-time code. Run the helper with
+`--link-code CODE`.
 
 The protocol is simple if the helper is unavailable: `POST /api/ssh/challenges`
 with `{"name":"...","public_key":"..."}`, sign `challenge` with

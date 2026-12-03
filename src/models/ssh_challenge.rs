@@ -11,6 +11,7 @@ use crate::models::User;
 pub enum SshChallengeKind {
     Login,
     Link,
+    Enroll,
 }
 
 #[model]
@@ -58,7 +59,7 @@ impl SshChallenge {
 
     pub fn namespace(&self) -> &'static str {
         match self.kind {
-            SshChallengeKind::Login => crate::support::ssh::LOGIN_NAMESPACE,
+            SshChallengeKind::Login | SshChallengeKind::Enroll => crate::support::ssh::LOGIN_NAMESPACE,
             SshChallengeKind::Link => crate::support::ssh::LINK_NAMESPACE,
         }
     }

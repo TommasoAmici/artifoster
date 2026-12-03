@@ -125,12 +125,27 @@ async fn a_wrong_namespace_is_rejected(app: Application) -> laravel::Result<()> 
 }
 
 #[laravel::test]
-async fn an_unknown_key_is_refused(app: Application) {
-    app.post("/api/ssh/challenges")
-        .json(json!({ "name": "Unknown", "public_key": public_key() }))
+async fn a_new_ssh_key_can_create_an_account(app: Application) -> laravel::Result<()> {
+    let started = app
+        .post("/api/ssh/challenges")
+        .json(json!({ "name": "First login", "public_key": public_key() }))
+        .await;
+
+    started.assert_ok();
+
+    let challenge = started.json()["challenge"].as_str().unwrap().to_owned();
+    let signature = sign("artifoster-login@v1", &challenge);
+
+    app.post("/api/ssh/login")
+        .json(json!({ "challenge": challenge, "signature": signature }))
         .await
-        .assert_forbidden()
-        .assert_json_path("error", "unknown_key");
+        .assert_ok()
+        .assert_json_path("token_type", "Bearer");
+
+    app.assert_database_count("users", 1).await;
+    app.assert_database_count("ssh_keys", 1).await;
+
+    Ok(())
 }
 
 #[laravel::test]

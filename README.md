@@ -34,16 +34,17 @@ writes one for a fresh one.
 
 ## Signing in
 
-There are no OAuth apps to create. An account is created with a passkey, and any
-number of sign-in methods can be attached to it.
+There are no OAuth apps to create. An account can be created with a passkey or
+with an SSH key, and any number of sign-in methods can be attached to it.
 
 - **Passkeys** use WebAuthn. On `localhost` the browser allows WebAuthn over
   HTTP; in production the site must be served over HTTPS. The relying party
   defaults to `APP_URL`; set `WEBAUTHN_RP_ID`, `WEBAUTHN_RP_ORIGIN`, and
   `WEBAUTHN_RP_NAME` when the public origin differs from the internal one.
-- **SSH keys** are linked from **Account** → **Link an SSH key**. That gives a
-  one-time code; the agent runs
-  `scripts/artifoster-login.py --link-code CODE` to attach the key. After that,
+- **SSH keys** log in on their own; a new key creates an account. To attach a key
+  to an existing account, use **Account** → **Link an SSH key**. That gives a
+  one-time code, and the agent runs
+  `scripts/artifoster-login.py --link-code CODE`. After that,
   `scripts/artifoster-login.py` signs a challenge, returns an agent token, and
   prints a one-time URL that signs the browser in.
 
