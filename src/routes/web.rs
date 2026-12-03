@@ -63,10 +63,18 @@ pub fn routes(route: &mut Router) {
 
             route.delete("/agent-tokens/{agent_token}", agent_tokens::destroy);
 
-            route.get("/activate", activations::index);
-            route.get("/activate/{code}", activations::show);
-            route.post("/activate", activations::redirect_to_code);
-            route.post("/activate/{code}", activations::store);
+            route
+                .get("/activate", activations::index)
+                .middleware(Throttle::per_minute(10));
+            route
+                .get("/activate/{code}", activations::show)
+                .middleware(Throttle::per_minute(10));
+            route
+                .post("/activate", activations::redirect_to_code)
+                .middleware(Throttle::per_minute(10));
+            route
+                .post("/activate/{code}", activations::store)
+                .middleware(Throttle::per_minute(10));
         });
 
         route
