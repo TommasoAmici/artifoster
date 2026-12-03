@@ -54,7 +54,7 @@ async fn an_agent_can_log_in_after_the_user_approves(app: Application) -> larave
 }
 
 #[laravel::test]
-async fn approving_a_login_can_link_the_agents_ssh_key(app: Application) -> laravel::Result<()> {
+async fn approving_a_login_does_not_link_the_agents_ssh_key(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
 
     let started = app
@@ -62,9 +62,7 @@ async fn approving_a_login_can_link_the_agents_ssh_key(app: Application) -> lara
         .json(json!({ "name": "Claude Code", "public_key": public_key() }))
         .await;
 
-    started
-        .assert_ok()
-        .assert_json_path("ssh_key.fingerprint", fingerprint());
+    started.assert_ok().assert_json_missing_path("ssh_key");
 
     let body = started.json();
     let device_code = body["device_code"].as_str().unwrap().to_owned();
@@ -76,8 +74,7 @@ async fn approving_a_login_can_link_the_agents_ssh_key(app: Application) -> lara
         .await
         .assert_redirect_to("/dashboard");
 
-    app.assert_database_has("ssh_keys", json!({ "user_id": user.id, "fingerprint": fingerprint() }))
-        .await;
+    app.assert_database_count("ssh_keys", 0).await;
 
     app.post("/api/agent/login/token")
         .json(json!({ "device_code": device_code }))
@@ -112,7 +109,7 @@ async fn denying_a_login_does_not_link_the_key(app: Application) -> laravel::Res
 }
 
 #[laravel::test]
-async fn a_key_linked_to_another_account_blocks_approval(app: Application) -> laravel::Result<()> {
+async fn approving_ignores_a_public_key_owned_by_another_account(app: Application) -> laravel::Result<()> {
     let owner = User::factory().create().await?;
     let other = User::factory().create().await?;
 
@@ -142,11 +139,12 @@ async fn a_key_linked_to_another_account_blocks_approval(app: Application) -> la
     app.post("/api/agent/login/token")
         .json(json!({ "device_code": device_code }))
         .await
-        .assert_accepted()
-        .assert_json_path("status", "pending");
+        .assert_ok()
+        .assert_json_path("user.id", other.id);
 
     app.assert_database_has("ssh_keys", json!({ "user_id": owner.id, "fingerprint": fingerprint() }))
         .await;
+    app.assert_database_count("ssh_keys", 1).await;
 
     Ok(())
 }

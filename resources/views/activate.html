@@ -13,16 +13,6 @@
                 It will be able to create, update and delete your artifacts until you revoke it.
             </p>
 
-            {% if ssh_key %}
-                <div class="mt-4 rounded-xl border border-[#1b1b18]/10 bg-white px-4 py-3">
-                    <p class="text-xs font-medium uppercase tracking-[0.16em] text-[#706f6c]">SSH key</p>
-                    <p class="mt-1 break-all text-xs text-[#706f6c]">{{ ssh_key }}</p>
-                    <p class="mt-2 text-xs leading-relaxed text-[#706f6c]">
-                        Approving also links this key to your account for future SSH logins.
-                    </p>
-                </div>
-            {% endif %}
-
             <div class="mt-7 rounded-xl border border-[#1b1b18]/10 bg-white px-4 py-4">
                 <p class="text-xs uppercase tracking-[0.18em] text-[#706f6c]">Code</p>
                 <p class="mt-2 font-mono text-2xl tracking-[0.18em]">{{ code }}</p>
