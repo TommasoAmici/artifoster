@@ -1,5 +1,5 @@
 use app::models::{AgentToken, Artifact, User};
-use app::support::artifacts::{access_cookie_value, grant_url, grant_url_for};
+use app::support::artifacts::{grant_url, grant_url_for};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
@@ -48,7 +48,7 @@ async fn agents_can_publish_and_serve_an_artifact(app: Application) -> laravel::
         .await
         .assert_created()
         .assert_json_path("slug", "inches-to-cm")
-        .assert_json_path_where("sqid", |sqid: String| !sqid.is_empty())
+        .assert_json_path_where("public_id", |public_id: String| public_id.len() == 22)
         .assert_json_path_where("url", |url: String| {
             url.contains("/a/") && url.ends_with("/inches-to-cm/")
         })
@@ -102,15 +102,96 @@ async fn publishing_again_keeps_the_previous_version_available(app: Application)
         .await
         .assert_ok()
         .assert_see("first")
-        .assert_header("cache-control", "public, max-age=31536000, immutable");
+        .assert_header("cache-control", "private, no-store");
 
-    app.get(&second).await.assert_ok().assert_see("second");
-    app.get(artifact.public_path()).await.assert_ok().assert_see("second");
+    app.get(&second)
+        .await
+        .assert_ok()
+        .assert_see("second")
+        .assert_header("cache-control", "private, no-store");
+    app.get(artifact.public_path())
+        .await
+        .assert_ok()
+        .assert_see("second")
+        .assert_header("cache-control", "public, max-age=0, must-revalidate");
     app.get(artifact.version_path(3)).await.assert_not_found();
 
     app.assert_database_count("artifacts", 1).await;
     app.assert_database_count("artifact_versions", 2).await;
     app.assert_database_count("artifact_files", 4).await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn public_versioned_responses_stay_immutable(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let token = agent_token(&user).await?;
+
+    let mut payload = page("first");
+    payload["visibility"] = json!("public");
+
+    app.put("/api/artifacts/public-site")
+        .token(&token)
+        .json(payload)
+        .await
+        .assert_created();
+
+    let artifact = published(&user, "public-site").await?;
+
+    app.get(artifact.version_path(1))
+        .await
+        .assert_ok()
+        .assert_header("cache-control", "public, max-age=31536000, immutable");
+    app.get(artifact.public_path())
+        .await
+        .assert_ok()
+        .assert_header("cache-control", "public, max-age=0, must-revalidate");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn owners_can_delete_an_old_version(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let token = agent_token(&user).await?;
+
+    app.put("/api/artifacts/site")
+        .token(&token)
+        .json(page("first"))
+        .await
+        .assert_created();
+
+    app.put("/api/artifacts/site")
+        .token(&token)
+        .json(page("second"))
+        .await
+        .assert_ok();
+
+    let artifact = published(&user, "site").await?;
+    let first = artifact.version_path(1);
+    let second = artifact.version_path(2);
+
+    app.post("/artifacts/site/versions/1")
+        .acting_as(&user)
+        .form([("_method", "DELETE")])
+        .await
+        .assert_redirect_to("/artifacts/site");
+
+    app.assert_database_count("artifact_versions", 1).await;
+    app.assert_database_count("artifact_files", 2).await;
+
+    app.get(&first).await.assert_not_found();
+    app.get(&second).await.assert_ok().assert_see("second");
+    app.get(artifact.public_path()).await.assert_ok().assert_see("second");
+
+    app.post("/artifacts/site/versions/2")
+        .acting_as(&user)
+        .form([("_method", "DELETE")])
+        .await
+        .assert_conflict();
+
+    app.assert_database_count("artifact_versions", 1).await;
 
     Ok(())
 }
@@ -220,7 +301,7 @@ async fn users_can_publish_artifacts_with_the_same_slug(app: Application) -> lar
     let owner_artifact = published(&owner, "shared").await?;
     let other_artifact = published(&other, "shared").await?;
 
-    assert_ne!(owner_artifact.sqid(), other_artifact.sqid());
+    assert_ne!(owner_artifact.public_id, other_artifact.public_id);
 
     app.get(owner_artifact.public_path())
         .await
@@ -267,24 +348,35 @@ async fn private_artifacts_require_a_grant(app: Application) -> laravel::Result<
     app.get(&path).await.assert_not_found();
     app.get(&first).await.assert_not_found();
 
-    let sqid = artifact.sqid();
-    let url = app.scope(async || grant_url(&sqid)).await?;
+    let public_id = artifact.public_id.clone();
+    let url = app.scope(async || grant_url(&public_id)).await?;
     let grant_path = url
         .strip_prefix("http://localhost:8000")
         .expect("the grant URL uses the configured artifacts origin");
 
     let granted = app.get(grant_path).await;
-    granted.assert_redirect_to(&path);
-    let cookie = granted.cookie("af_access").expect("the grant sets an access cookie");
+    granted
+        .assert_header("cache-control", "no-store")
+        .assert_header("referrer-policy", "no-referrer")
+        .assert_header_contains("location", "/_p/");
+    assert!(granted.cookie("af_access").is_none());
+    let target = granted.header("location").expect("the grant redirects").to_owned();
 
-    app.get(&path)
-        .cookie("af_access", &cookie)
-        .await
-        .assert_ok()
-        .assert_see("private second");
+    app.get(&target).await.assert_ok().assert_see("private second");
 
-    app.get(&first)
-        .cookie("af_access", &cookie)
+    let version_target = first.clone();
+    let url = app
+        .scope(async || grant_url_for(&public_id, Some(&version_target)))
+        .await?;
+    let grant_path = url
+        .strip_prefix("http://localhost:8000")
+        .expect("the grant URL uses the configured artifacts origin");
+
+    let granted = app.get(grant_path).await;
+    granted.assert_header_contains("location", "/secret/v/1/");
+    let target = granted.header("location").expect("the grant redirects").to_owned();
+
+    app.get(&target)
         .await
         .assert_ok()
         .assert_see("private")
@@ -318,22 +410,19 @@ async fn grants_can_target_an_old_private_version(app: Application) -> laravel::
 
     let artifact = published(&user, "secret").await?;
     let path = artifact.version_path(1);
-    let sqid = artifact.sqid();
+    let public_id = artifact.public_id.clone();
     let target = path.clone();
-    let url = app.scope(async || grant_url_for(&sqid, Some(&target))).await?;
+    let url = app.scope(async || grant_url_for(&public_id, Some(&target))).await?;
     let grant_path = url
         .strip_prefix("http://localhost:8000")
         .expect("the grant URL uses the configured artifacts origin");
 
     let granted = app.get(grant_path).await;
-    granted.assert_redirect_to(&path);
-    let cookie = granted.cookie("af_access").expect("the grant sets an access cookie");
+    granted.assert_header_contains("location", "/secret/v/1/");
+    assert!(granted.cookie("af_access").is_none());
+    let target = granted.header("location").expect("the grant redirects").to_owned();
 
-    app.get(&path)
-        .cookie("af_access", &cookie)
-        .await
-        .assert_ok()
-        .assert_see("first");
+    app.get(&target).await.assert_ok().assert_see("first");
 
     Ok(())
 }
@@ -434,7 +523,7 @@ async fn directory_indexes_and_client_side_routes_resolve(app: Application) -> l
 }
 
 #[laravel::test]
-async fn public_urls_canonicalize_the_slug_and_trailing_slash(app: Application) -> laravel::Result<()> {
+async fn public_urls_require_the_exact_slug(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let token = agent_token(&user).await?;
 
@@ -446,22 +535,29 @@ async fn public_urls_canonicalize_the_slug_and_trailing_slash(app: Application) 
 
     let artifact = published(&user, "site").await?;
     let path = artifact.public_path();
-    let sqid = artifact.sqid();
+    let public_id = &artifact.public_id;
 
-    app.get(format!("/a/{sqid}/another-slug/"))
+    app.get(format!("/a/{public_id}/another-slug/"))
         .await
-        .assert_redirect_to(&path);
-    app.get(format!("/a/{sqid}/")).await.assert_redirect_to(&path);
-    app.get(format!("/a/{sqid}/site")).await.assert_redirect_to(&path);
+        .assert_not_found();
+    app.get(format!("/a/{public_id}/another-slug/index.html"))
+        .await
+        .assert_not_found();
+    app.get(format!("/a/{public_id}/")).await.assert_not_found();
+    app.get(format!("/a/{public_id}")).await.assert_not_found();
+    app.get(format!("/a/{public_id}/site")).await.assert_redirect_to(&path);
 
     let version = artifact.version_path(1);
-    app.get(format!("/a/{sqid}/another-slug/v/1/"))
+    app.get(format!("/a/{public_id}/another-slug/v/1/"))
+        .await
+        .assert_not_found();
+    app.get(format!("/a/{public_id}/another-slug/v/1/index.html"))
+        .await
+        .assert_not_found();
+    app.get(format!("/a/{public_id}/site/v/1"))
         .await
         .assert_redirect_to(&version);
-    app.get(format!("/a/{sqid}/site/v/1"))
-        .await
-        .assert_redirect_to(&version);
-    app.get(format!("/a/{sqid}/site/v/2/")).await.assert_not_found();
+    app.get(format!("/a/{public_id}/site/v/2/")).await.assert_not_found();
 
     app.get("/a/a/whatever/").await.assert_not_found();
 
@@ -469,20 +565,94 @@ async fn public_urls_canonicalize_the_slug_and_trailing_slash(app: Application) 
 }
 
 #[laravel::test]
-async fn access_cookie_values_are_bound_to_their_artifact(app: Application) -> laravel::Result<()> {
-    let (valid, other) = app
-        .scope(async || {
-            let value = access_cookie_value("secret")?;
+async fn making_an_artifact_private_hides_its_public_urls(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let token = agent_token(&user).await?;
 
-            Ok::<_, laravel::Error>((
-                app::support::artifacts::access_cookie_is_valid("secret", &value),
-                app::support::artifacts::access_cookie_is_valid("other", &value),
-            ))
-        })
-        .await?;
+    let mut payload = page("public");
+    payload["visibility"] = json!("public");
 
-    assert!(valid);
-    assert!(!other);
+    app.put("/api/artifacts/site")
+        .token(&token)
+        .json(payload)
+        .await
+        .assert_created();
+
+    app.put("/api/artifacts/site")
+        .token(&token)
+        .json(json!({ "visibility": "private" }))
+        .await
+        .assert_ok();
+
+    let artifact = published(&user, "site").await?;
+
+    app.get(artifact.public_path()).await.assert_not_found();
+    app.get(artifact.version_path(1)).await.assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn another_users_private_artifact_stays_hidden(app: Application) -> laravel::Result<()> {
+    let owner = User::factory().create().await?;
+    let other = User::factory().create().await?;
+    let token = agent_token(&owner).await?;
+
+    let mut payload = page("secret");
+    payload["visibility"] = json!("private");
+
+    app.put("/api/artifacts/secret")
+        .token(&token)
+        .json(payload)
+        .await
+        .assert_created();
+
+    let artifact = published(&owner, "secret").await?;
+    let unknown_token = "a".repeat(43);
+
+    app.get(artifact.public_path())
+        .acting_as(&other)
+        .await
+        .assert_not_found();
+    app.get(format!("/_p/{unknown_token}/{}/", artifact.slug))
+        .await
+        .assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn grant_tokens_are_bound_to_their_artifact(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let token = agent_token(&user).await?;
+
+    for slug in ["secret", "other"] {
+        let mut payload = page(slug);
+        payload["visibility"] = json!("private");
+
+        app.put(format!("/api/artifacts/{slug}"))
+            .token(&token)
+            .json(payload)
+            .await
+            .assert_created();
+    }
+
+    let secret = published(&user, "secret").await?;
+    let other = published(&user, "other").await?;
+    let public_id = secret.public_id.clone();
+
+    let url = app.scope(async || grant_url(&public_id)).await?;
+    let grant_path = url
+        .strip_prefix("http://localhost:8000")
+        .expect("the grant URL uses the configured artifacts origin");
+
+    let granted = app.get(grant_path).await;
+    let target = granted.header("location").expect("the grant redirects").to_owned();
+    let cross_artifact = target.replace("/secret/", "/other/");
+
+    app.get(&target).await.assert_ok().assert_see("secret");
+    app.get(&cross_artifact).await.assert_not_found();
+    app.get(other.public_path()).await.assert_not_found();
 
     Ok(())
 }

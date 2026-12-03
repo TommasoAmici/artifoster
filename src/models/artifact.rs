@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::Artifacts;
 use crate::models::{ArtifactVersion, User};
-use crate::support::artifacts::encode_sqid;
+use crate::support::artifacts::generate_public_id;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -45,6 +45,7 @@ impl Visibility {
 pub struct Artifact {
     pub id: u64,
     pub user_id: u64,
+    pub public_id: String,
     pub slug: String,
     pub title: String,
     pub description: Option<String>,
@@ -61,10 +62,6 @@ pub struct Artifact {
 }
 
 impl Artifact {
-    pub fn sqid(&self) -> String {
-        encode_sqid(self.id)
-    }
-
     pub fn share_url(&self) -> String {
         let config = laravel::config();
         let artifacts = config.section::<Artifacts>();
@@ -73,11 +70,11 @@ impl Artifact {
     }
 
     pub fn public_path(&self) -> String {
-        format!("/a/{}/{}/", self.sqid(), self.slug)
+        format!("/a/{}/{}/", self.public_id, self.slug)
     }
 
     pub fn version_path(&self, version: i64) -> String {
-        format!("/a/{}/{}/v/{version}/", self.sqid(), self.slug)
+        format!("/a/{}/{}/v/{version}/", self.public_id, self.slug)
     }
 
     pub fn version_url(&self, version: i64) -> String {
@@ -115,6 +112,7 @@ pub struct ArtifactFactory;
 impl ArtifactFactory {
     fn definition(fake: &mut Faker) -> impl IntoCreate<Artifact> {
         create!(Artifact {
+            public_id: generate_public_id(),
             slug: fake.slug(),
             title: fake.sentence(),
             description: fake.paragraph(),
