@@ -1,6 +1,10 @@
-use app::models::{Artifact, ArtifactVersion, User, Visibility};
+use app::models::{
+    Artifact, ArtifactShare, ArtifactVersion, DeviceAuthorization, DeviceStatus, LoginLink, SshChallenge,
+    SshChallengeKind, SshLinkCode, User, Visibility,
+};
 use laravel::model::create;
 use laravel::testing::prelude::*;
+use laravel::time::ToSpan;
 
 #[laravel::test]
 async fn the_dashboard_requires_a_login(app: Application) {
@@ -178,6 +182,80 @@ async fn the_activation_page_renders(app: Application) -> laravel::Result<()> {
         .await
         .assert_ok()
         .assert_see("Enter your code");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_security_prune_command_removes_only_expired_records(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let artifact = create!(Artifact {
+        slug: "prune",
+        title: "Prune",
+        visibility: Visibility::Unlisted,
+        entry_point: "index.html",
+        version: 1,
+        user: &user,
+    })
+    .await?;
+    let expired = laravel::now().minus(1.minutes()).timestamp();
+    let active = laravel::now().plus(1.hours()).timestamp();
+
+    for (suffix, expires_at) in [("expired", expired), ("active", active)] {
+        create!(SshChallenge {
+            kind: SshChallengeKind::Login,
+            challenge_hash: format!("challenge-{suffix}"),
+            public_key: "key".to_owned(),
+            fingerprint: "fingerprint".to_owned(),
+            key_label: "label".to_owned(),
+            device_name: "agent".to_owned(),
+            expires_at,
+        })
+        .await?;
+
+        create!(SshLinkCode {
+            user_id: user.id,
+            code_hash: format!("link-code-{suffix}"),
+            expires_at,
+        })
+        .await?;
+
+        create!(LoginLink {
+            user_id: user.id,
+            token_hash: format!("login-link-{suffix}"),
+            expires_at,
+        })
+        .await?;
+
+        create!(DeviceAuthorization {
+            device_code_hash: format!("device-code-{suffix}"),
+            user_code_hash: format!("user-code-{suffix}"),
+            device_name: "agent".to_owned(),
+            status: DeviceStatus::Pending,
+            expires_at,
+        })
+        .await?;
+
+        create!(ArtifactShare {
+            artifact_id: artifact.id,
+            token_hash: format!("share-{suffix}"),
+            token_encrypted: "unused".to_owned(),
+            expires_at: Some(expires_at),
+        })
+        .await?;
+    }
+
+    app.command("security:prune").await.assert_successful();
+
+    app.assert_database_count("ssh_challenges", 1).await;
+    app.assert_database_count("ssh_link_codes", 1).await;
+    app.assert_database_count("login_links", 1).await;
+    app.assert_database_count("device_authorizations", 1).await;
+    app.assert_database_count("artifact_shares", 1).await;
+    app.assert_database_has("ssh_challenges", json!({ "challenge_hash": "challenge-active" }))
+        .await;
+    app.assert_database_has("artifact_shares", json!({ "token_hash": "share-active" }))
+        .await;
 
     Ok(())
 }
