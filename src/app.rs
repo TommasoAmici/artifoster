@@ -56,17 +56,22 @@ fn guard_artifact_origin(config: &laravel::config::Config) {
     }
 
     let artifacts = config.section::<Artifacts>();
-    let app_host = Url::parse(&config.app.url)
-        .ok()
-        .and_then(|url| url.host_str().map(str::to_owned));
 
-    if app_host.as_deref() == Some(artifacts.host()) {
+    if same_host(&config.app.url, artifacts.host()) {
         panic!(
             "ARTIFACTS_URL must use a different host from APP_URL: artifacts run untrusted \
              JavaScript and must not share an origin with the console (APP_URL={}, ARTIFACTS_URL={})",
             config.app.url, artifacts.url
         );
     }
+}
+
+fn same_host(app_url: &str, artifacts_host: &str) -> bool {
+    Url::parse(app_url)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned))
+        .as_deref()
+        == Some(artifacts_host)
 }
 
 /// Trust the reverse proxies named in `TRUSTED_PROXIES`, such as `10.0.0.0/8`.
@@ -87,5 +92,17 @@ fn configure_trusted_proxies(middleware: &mut MiddlewareConfig) {
 
     if !proxies.is_empty() {
         middleware.trust_proxies(proxies);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same_host;
+
+    #[test]
+    fn compares_hosts_not_ports_and_ignores_case() {
+        assert!(same_host("http://same.example:8000", "same.example"));
+        assert!(same_host("https://SAME.example", "same.example"));
+        assert!(!same_host("https://one.example", "two.example"));
     }
 }
