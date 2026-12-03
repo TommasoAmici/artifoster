@@ -57,9 +57,13 @@ async fn serve(slug: &str, requested: Option<&str>, request: &Request) -> larave
         laravel::abort!(404);
     }
 
-    let path = requested
-        .and_then(normalize_path)
-        .unwrap_or_else(|| artifact.entry_point.clone());
+    let path = match requested {
+        Some(requested) => match normalize_path(requested) {
+            Some(path) => path,
+            None => laravel::abort!(404),
+        },
+        None => artifact.entry_point.clone(),
+    };
 
     let Some(file) = find_file(&artifact, &path).await? else {
         // Extension-less paths fall back to the entry point so small client-side routers work.
@@ -80,6 +84,8 @@ async fn find_file(artifact: &Artifact, path: &str) -> laravel::Result<Option<Ar
 
     if path.ends_with('/') || path.is_empty() {
         candidates.push(format!("{path}index.html"));
+    } else if !path.contains('.') {
+        candidates.push(format!("{path}/index.html"));
     }
 
     for candidate in candidates {

@@ -51,7 +51,7 @@ pub fn slug_from_title(title: &str) -> String {
     if slug.is_empty() {
         "artifact".to_owned()
     } else {
-        slug.trim_matches('-').chars().take(64).collect()
+        slug.chars().take(60).collect::<String>().trim_matches('-').to_owned()
     }
 }
 

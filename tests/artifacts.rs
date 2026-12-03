@@ -209,6 +209,34 @@ async fn an_agent_can_list_and_delete_its_artifacts(app: Application) -> laravel
 }
 
 #[laravel::test]
+async fn directory_indexes_and_client_side_routes_resolve(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let token = agent_token(&user).await?;
+
+    app.put("/api/artifacts/site")
+        .token(&token)
+        .json(json!({
+            "title": "Site",
+            "files": [
+                { "path": "index.html", "content": "home" },
+                { "path": "app.js", "content": "console.log('app')" },
+                { "path": "docs/index.html", "content": "docs" },
+            ],
+        }))
+        .await
+        .assert_created();
+
+    app.get("/a/site/docs").await.assert_ok().assert_see("docs");
+    app.get("/a/site/some/client/route")
+        .await
+        .assert_ok()
+        .assert_see("home");
+    app.get("/a/site/app.js").await.assert_ok().assert_see("console.log");
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn access_cookie_values_are_bound_to_their_artifact(app: Application) -> laravel::Result<()> {
     let (valid, other) = app
         .scope(async || {

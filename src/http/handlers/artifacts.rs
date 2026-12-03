@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use base64::Engine;
-use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
+use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD};
 use laravel::http::NoContent;
 use laravel::prelude::*;
 use laravel::validation::invalid;
@@ -270,8 +270,7 @@ fn prepare_files(files: Vec<FileRequest>, max_files: usize, max_bytes: usize) ->
 }
 
 fn decode_base64(encoded: &str) -> Option<Vec<u8>> {
-    STANDARD
-        .decode(encoded)
-        .or_else(|_| STANDARD_NO_PAD.decode(encoded))
-        .ok()
+    [&STANDARD, &STANDARD_NO_PAD, &URL_SAFE, &URL_SAFE_NO_PAD]
+        .into_iter()
+        .find_map(|engine| engine.decode(encoded).ok())
 }
