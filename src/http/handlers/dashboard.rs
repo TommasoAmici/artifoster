@@ -55,7 +55,7 @@ pub async fn show(Authenticated(user): Authenticated<User>) -> laravel::Result<V
 
 fn artifact_row(artifact: &Artifact) -> laravel::Result<ArtifactRow> {
     let open_url = if artifact.is_private() {
-        grant_url_for(&artifact.sqid(), Some(&artifact.public_path()))?
+        grant_url_for(&artifact.public_id, Some(&artifact.public_path()))?
     } else {
         artifact.share_url()
     };

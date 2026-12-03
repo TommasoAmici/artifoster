@@ -49,7 +49,6 @@ async fn agents_can_publish_and_serve_an_artifact(app: Application) -> laravel::
         .assert_created()
         .assert_json_path("slug", "inches-to-cm")
         .assert_json_path_where("public_id", |public_id: String| public_id.len() == 22)
-        .assert_json_path_where("sqid", |sqid: String| !sqid.is_empty())
         .assert_json_path_where("url", |url: String| {
             url.contains("/a/") && url.ends_with("/inches-to-cm/")
         })
@@ -221,7 +220,7 @@ async fn users_can_publish_artifacts_with_the_same_slug(app: Application) -> lar
     let owner_artifact = published(&owner, "shared").await?;
     let other_artifact = published(&other, "shared").await?;
 
-    assert_ne!(owner_artifact.sqid(), other_artifact.sqid());
+    assert_ne!(owner_artifact.public_id, other_artifact.public_id);
 
     app.get(owner_artifact.public_path())
         .await
@@ -268,8 +267,8 @@ async fn private_artifacts_require_a_grant(app: Application) -> laravel::Result<
     app.get(&path).await.assert_not_found();
     app.get(&first).await.assert_not_found();
 
-    let sqid = artifact.sqid();
-    let url = app.scope(async || grant_url(&sqid)).await?;
+    let public_id = artifact.public_id.clone();
+    let url = app.scope(async || grant_url(&public_id)).await?;
     let grant_path = url
         .strip_prefix("http://localhost:8000")
         .expect("the grant URL uses the configured artifacts origin");
@@ -286,7 +285,7 @@ async fn private_artifacts_require_a_grant(app: Application) -> laravel::Result<
 
     let version_target = first.clone();
     let url = app
-        .scope(async || grant_url_for(&sqid, Some(&version_target)))
+        .scope(async || grant_url_for(&public_id, Some(&version_target)))
         .await?;
     let grant_path = url
         .strip_prefix("http://localhost:8000")
@@ -330,9 +329,9 @@ async fn grants_can_target_an_old_private_version(app: Application) -> laravel::
 
     let artifact = published(&user, "secret").await?;
     let path = artifact.version_path(1);
-    let sqid = artifact.sqid();
+    let public_id = artifact.public_id.clone();
     let target = path.clone();
-    let url = app.scope(async || grant_url_for(&sqid, Some(&target))).await?;
+    let url = app.scope(async || grant_url_for(&public_id, Some(&target))).await?;
     let grant_path = url
         .strip_prefix("http://localhost:8000")
         .expect("the grant URL uses the configured artifacts origin");
@@ -443,7 +442,7 @@ async fn directory_indexes_and_client_side_routes_resolve(app: Application) -> l
 }
 
 #[laravel::test]
-async fn public_urls_canonicalize_the_slug_and_trailing_slash(app: Application) -> laravel::Result<()> {
+async fn public_urls_require_the_exact_slug(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let token = agent_token(&user).await?;
 
@@ -455,29 +454,29 @@ async fn public_urls_canonicalize_the_slug_and_trailing_slash(app: Application) 
 
     let artifact = published(&user, "site").await?;
     let path = artifact.public_path();
-    let sqid = artifact.sqid();
+    let public_id = &artifact.public_id;
 
-    app.get(format!("/a/{sqid}/another-slug/"))
+    app.get(format!("/a/{public_id}/another-slug/"))
         .await
         .assert_not_found();
-    app.get(format!("/a/{sqid}/another-slug/index.html"))
+    app.get(format!("/a/{public_id}/another-slug/index.html"))
         .await
         .assert_not_found();
-    app.get(format!("/a/{sqid}/")).await.assert_not_found();
-    app.get(format!("/a/{sqid}")).await.assert_not_found();
-    app.get(format!("/a/{sqid}/site")).await.assert_redirect_to(&path);
+    app.get(format!("/a/{public_id}/")).await.assert_not_found();
+    app.get(format!("/a/{public_id}")).await.assert_not_found();
+    app.get(format!("/a/{public_id}/site")).await.assert_redirect_to(&path);
 
     let version = artifact.version_path(1);
-    app.get(format!("/a/{sqid}/another-slug/v/1/"))
+    app.get(format!("/a/{public_id}/another-slug/v/1/"))
         .await
         .assert_not_found();
-    app.get(format!("/a/{sqid}/another-slug/v/1/index.html"))
+    app.get(format!("/a/{public_id}/another-slug/v/1/index.html"))
         .await
         .assert_not_found();
-    app.get(format!("/a/{sqid}/site/v/1"))
+    app.get(format!("/a/{public_id}/site/v/1"))
         .await
         .assert_redirect_to(&version);
-    app.get(format!("/a/{sqid}/site/v/2/")).await.assert_not_found();
+    app.get(format!("/a/{public_id}/site/v/2/")).await.assert_not_found();
 
     app.get("/a/a/whatever/").await.assert_not_found();
 
@@ -502,9 +501,9 @@ async fn grant_tokens_are_bound_to_their_artifact(app: Application) -> laravel::
 
     let secret = published(&user, "secret").await?;
     let other = published(&user, "other").await?;
-    let sqid = secret.sqid();
+    let public_id = secret.public_id.clone();
 
-    let url = app.scope(async || grant_url(&sqid)).await?;
+    let url = app.scope(async || grant_url(&public_id)).await?;
     let grant_path = url
         .strip_prefix("http://localhost:8000")
         .expect("the grant URL uses the configured artifacts origin");

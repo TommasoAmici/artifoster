@@ -159,7 +159,6 @@ fn artifact_json(artifact: &Artifact, files: &[ArtifactFile], include_content: b
     json!({
         "id": artifact.id,
         "public_id": artifact.public_id,
-        "sqid": artifact.sqid(),
         "slug": artifact.slug,
         "title": artifact.title,
         "description": artifact.description,

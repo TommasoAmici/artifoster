@@ -1,39 +1,8 @@
-use std::sync::OnceLock;
-
 use laravel::prelude::Dates;
-use sqids::Sqids;
-
-const SQIDS_ALPHABET: &str = "To2QeszH7ACUil0hBKFDfL1k8O9NVGn3mqXjgutPSRMcr6WyvxaZEYp5Idbw4J";
-const SQIDS_MIN_LENGTH: u8 = 6;
-
-fn sqids() -> &'static Sqids {
-    static SQIDS: OnceLock<Sqids> = OnceLock::new();
-
-    SQIDS.get_or_init(|| {
-        Sqids::builder()
-            .alphabet(SQIDS_ALPHABET.chars().collect())
-            .min_length(SQIDS_MIN_LENGTH)
-            .build()
-            .expect("the artifact sqid alphabet is valid")
-    })
-}
 
 /// A random identifier that cannot be derived from the artifact's sequential id.
 pub fn generate_public_id() -> String {
     laravel::str::random(22)
-}
-
-pub fn encode_sqid(id: u64) -> String {
-    sqids().encode(&[id]).expect("a single number always has a sqid")
-}
-
-pub fn decode_sqid(raw: &str) -> Option<u64> {
-    let ids = sqids().decode(raw);
-
-    match ids.as_slice() {
-        [id] if *id > 0 && sqids().encode(&ids).ok().as_deref() == Some(raw) => Some(*id),
-        _ => None,
-    }
 }
 
 /// Normalizes a file path inside an artifact, rejecting anything that could
@@ -91,23 +60,23 @@ pub fn slug_from_title(title: &str) -> String {
     }
 }
 
-pub fn grant_url(sqid: &str) -> laravel::Result<String> {
-    grant_url_for(sqid, None)
+pub fn grant_url(public_id: &str) -> laravel::Result<String> {
+    grant_url_for(public_id, None)
 }
 
-pub fn grant_url_for(sqid: &str, next: Option<&str>) -> laravel::Result<String> {
+pub fn grant_url_for(public_id: &str, next: Option<&str>) -> laravel::Result<String> {
     use laravel::time::ToSpan;
     use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 
     let expires = laravel::now().plus(15.minutes()).timestamp().as_second();
-    let value = laravel::crypt::encrypt_string(&format!("{sqid}:{expires}"))?;
+    let value = laravel::crypt::encrypt_string(&format!("{public_id}:{expires}"))?;
     let encoded = encode_token(&value);
     let config = laravel::config();
     let artifacts = config.section::<crate::config::Artifacts>();
-    let mut url = format!("{}/_grant/{sqid}?grant={encoded}", artifacts.origin());
+    let mut url = format!("{}/_grant/{public_id}?grant={encoded}", artifacts.origin());
 
     if let Some(next) = next
-        && let Some(rest) = next.strip_prefix(&format!("/a/{sqid}/"))
+        && let Some(rest) = next.strip_prefix(&format!("/a/{public_id}/"))
     {
         let target = format!("/_p/{encoded}/{rest}");
         url.push_str(&format!("&next={}", utf8_percent_encode(&target, NON_ALPHANUMERIC)));
@@ -131,8 +100,8 @@ pub fn grant_identifier(token: &str) -> Option<String> {
     (laravel::now().timestamp().as_second() <= expires).then(|| granted.to_owned())
 }
 
-pub fn grant_is_valid(sqid: &str, grant: &str) -> bool {
-    grant_identifier(grant).as_deref() == Some(sqid)
+pub fn grant_is_valid(public_id: &str, grant: &str) -> bool {
+    grant_identifier(grant).as_deref() == Some(public_id)
 }
 
 pub fn share_url(token: &str) -> String {

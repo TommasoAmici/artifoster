@@ -3,9 +3,7 @@ use laravel::model::update;
 use laravel::prelude::*;
 
 use crate::models::{Artifact, ArtifactFile, ArtifactShare, ArtifactVersion, Visibility};
-use crate::support::artifacts::{
-    decode_sqid, encode_token, grant_identifier, grant_is_valid, normalize_path,
-};
+use crate::support::artifacts::{encode_token, grant_identifier, grant_is_valid, normalize_path};
 
 #[laravel::query]
 pub struct GrantQuery {
@@ -13,10 +11,13 @@ pub struct GrantQuery {
     next: Option<String>,
 }
 
-pub async fn grant(Params(sqid): Params<String>, Query(query): Query<GrantQuery>) -> laravel::Result<Redirect> {
-    let artifact = find(&sqid).await?;
+pub async fn grant(
+    Params(public_id): Params<String>,
+    Query(query): Query<GrantQuery>,
+) -> laravel::Result<Redirect> {
+    let artifact = find(&public_id).await?;
 
-    if !grant_is_valid(&sqid, &query.grant) {
+    if !grant_is_valid(&public_id, &query.grant) {
         laravel::abort!(403);
     }
 
@@ -124,8 +125,8 @@ pub async fn private_versioned_file(
     serve(&artifact, &artifact_version, true, Some(&path), &request).await
 }
 
-pub async fn entry(Params((sqid, slug)): Params<(String, String)>, request: Request) -> laravel::Result<Response> {
-    let artifact = find_public(&sqid).await?;
+pub async fn entry(Params((public_id, slug)): Params<(String, String)>, request: Request) -> laravel::Result<Response> {
+    let artifact = find_public(&public_id).await?;
 
     if slug != artifact.slug {
         laravel::abort!(404);
@@ -141,10 +142,10 @@ pub async fn entry(Params((sqid, slug)): Params<(String, String)>, request: Requ
 }
 
 pub async fn versioned_entry(
-    Params((sqid, slug, version)): Params<(String, String, i64)>,
+    Params((public_id, slug, version)): Params<(String, String, i64)>,
     request: Request,
 ) -> laravel::Result<Response> {
-    let artifact = find_public(&sqid).await?;
+    let artifact = find_public(&public_id).await?;
     let artifact_version = find_version(&artifact, version).await?;
 
     if slug != artifact.slug {
@@ -159,10 +160,10 @@ pub async fn versioned_entry(
 }
 
 pub async fn file(
-    Params((sqid, slug, path)): Params<(String, String, String)>,
+    Params((public_id, slug, path)): Params<(String, String, String)>,
     request: Request,
 ) -> laravel::Result<Response> {
-    let artifact = find_public(&sqid).await?;
+    let artifact = find_public(&public_id).await?;
 
     if slug != artifact.slug {
         laravel::abort!(404);
@@ -174,10 +175,10 @@ pub async fn file(
 }
 
 pub async fn versioned_file(
-    Params((sqid, slug, version, path)): Params<(String, String, i64, String)>,
+    Params((public_id, slug, version, path)): Params<(String, String, i64, String)>,
     request: Request,
 ) -> laravel::Result<Response> {
-    let artifact = find_public(&sqid).await?;
+    let artifact = find_public(&public_id).await?;
 
     if slug != artifact.slug {
         laravel::abort!(404);
@@ -202,8 +203,8 @@ fn private_version_path(token: &str, slug: &str, version: i64) -> String {
     format!("/_p/{}/{slug}/v/{version}/", encode_token(token))
 }
 
-async fn find_public(sqid: &str) -> laravel::Result<Artifact> {
-    let artifact = find(sqid).await?;
+async fn find_public(public_id: &str) -> laravel::Result<Artifact> {
+    let artifact = find(public_id).await?;
 
     if artifact.visibility == Visibility::Private {
         laravel::abort!(404);
@@ -212,12 +213,8 @@ async fn find_public(sqid: &str) -> laravel::Result<Artifact> {
     Ok(artifact)
 }
 
-async fn find(sqid: &str) -> laravel::Result<Artifact> {
-    let Some(id) = decode_sqid(sqid) else {
-        laravel::abort!(404);
-    };
-
-    let Some(artifact) = Artifact::find(id).await? else {
+async fn find(public_id: &str) -> laravel::Result<Artifact> {
+    let Some(artifact) = Artifact::first_where(Artifact::public_id.eq(public_id)).await? else {
         laravel::abort!(404);
     };
 
@@ -225,8 +222,8 @@ async fn find(sqid: &str) -> laravel::Result<Artifact> {
 }
 
 async fn find_by_token(token: &str) -> laravel::Result<Artifact> {
-    if let Some(sqid) = grant_identifier(token) {
-        return find(&sqid).await;
+    if let Some(public_id) = grant_identifier(token) {
+        return find(&public_id).await;
     }
 
     let Some(share) = ArtifactShare::find_by_token(token).await? else {

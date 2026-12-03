@@ -76,7 +76,7 @@ pub async fn show(Authenticated(user): Authenticated<User>, Params(slug): Params
 
     let public_url = artifact.share_url();
     let open_url = if artifact.is_private() {
-        grant_url_for(&artifact.sqid(), Some(&artifact.public_path()))?
+        grant_url_for(&artifact.public_id, Some(&artifact.public_path()))?
     } else {
         artifact.share_url()
     };
@@ -104,7 +104,7 @@ pub async fn show(Authenticated(user): Authenticated<User>, Params(slug): Params
 
 fn version_row(artifact: &Artifact, version: &ArtifactVersion) -> laravel::Result<VersionRow> {
     let open_url = if artifact.is_private() {
-        grant_url_for(&artifact.sqid(), Some(&artifact.version_path(version.version)))?
+        grant_url_for(&artifact.public_id, Some(&artifact.version_path(version.version)))?
     } else {
         artifact.version_url(version.version)
     };
