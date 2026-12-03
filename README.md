@@ -115,6 +115,15 @@ SQLite is the default for local development and small self-hosted installs:
 `database-sqlite` feature on `laravel-rust` in `Cargo.toml` and point
 `DATABASE_URL` at the server.
 
+## Architecture
+
+[![Artifoster system architecture](docs/architecture.png)](docs/architecture.svg)
+
+One process serves three HTTP surfaces: the signed-in console, the bearer-token
+agent API, and a separate artifact origin so published JavaScript cannot reach
+the console's session. The vector source is
+[docs/architecture.svg](docs/architecture.svg).
+
 ## Project layout
 
 See [AGENTS.md](AGENTS.md) for the layout, conventions and framework guidance.
