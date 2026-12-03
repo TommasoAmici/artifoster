@@ -62,7 +62,7 @@ pub async fn private_entry(
     }
 
     if !request.path().ends_with('/') {
-        return Ok(Redirect::to(&private_path(&token, &artifact.slug))
+        return Ok(Redirect::to(private_path(&token, &artifact.slug))
             .permanent()
             .into_response());
     }
@@ -84,7 +84,7 @@ pub async fn private_versioned_entry(
     }
 
     if !request.path().ends_with('/') {
-        return Ok(Redirect::to(&private_version_path(&token, &artifact.slug, version))
+        return Ok(Redirect::to(private_version_path(&token, &artifact.slug, version))
             .permanent()
             .into_response());
     }
@@ -130,7 +130,7 @@ pub async fn entry(Params((public_id, slug)): Params<(String, String)>, request:
     }
 
     if !request.path().ends_with('/') {
-        return Ok(Redirect::to(&artifact.public_path()).permanent().into_response());
+        return Ok(Redirect::to(artifact.public_path()).permanent().into_response());
     }
 
     let version = latest_version(&artifact).await?;
@@ -150,9 +150,7 @@ pub async fn versioned_entry(
     }
 
     if !request.path().ends_with('/') {
-        return Ok(Redirect::to(&artifact.version_path(version))
-            .permanent()
-            .into_response());
+        return Ok(Redirect::to(artifact.version_path(version)).permanent().into_response());
     }
 
     serve(&artifact, &artifact_version, true, None, &request).await
@@ -313,9 +311,10 @@ fn render(artifact: &Artifact, file: ArtifactFile, versioned: bool) -> Response 
         .with_header("x-content-type-options", "nosniff")
         .with_header("referrer-policy", "no-referrer");
 
-    response = if artifact.visibility == Visibility::Private {
-        response.with_header("cache-control", "private, no-store")
-    } else if versioned && artifact.visibility == Visibility::Unlisted {
+    let private =
+        artifact.visibility == Visibility::Private || (versioned && artifact.visibility == Visibility::Unlisted);
+
+    response = if private {
         response.with_header("cache-control", "private, no-store")
     } else if versioned {
         response.with_header("cache-control", "public, max-age=31536000, immutable")
