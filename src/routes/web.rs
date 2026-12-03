@@ -6,10 +6,10 @@ use crate::http::handlers::{
     account, activations, agent_tokens, artifact_shares, auth, dashboard, login_links, manage_artifacts, passkeys,
     skill, ssh_keys, welcome,
 };
-use crate::http::middleware::share_user;
+use crate::http::middleware::{security_headers, share_user};
 
 pub fn routes(route: &mut Router) {
-    route.middleware(share_user).group(|route| {
+    route.middleware((share_user, security_headers)).group(|route| {
         route.get("/", welcome::show);
         route.get("/skill.md", skill::show);
         route.get("/artifoster-login.py", skill::script);

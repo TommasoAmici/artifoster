@@ -158,6 +158,18 @@ async fn the_login_page_renders(app: Application) {
 }
 
 #[laravel::test]
+async fn console_pages_cannot_be_framed(app: Application) {
+    app.get("/login")
+        .await
+        .assert_ok()
+        .assert_header("x-frame-options", "DENY")
+        .assert_header_contains("content-security-policy", "frame-ancestors 'none'")
+        .assert_header("referrer-policy", "no-referrer")
+        .assert_header("x-content-type-options", "nosniff")
+        .assert_header("cross-origin-opener-policy", "same-origin");
+}
+
+#[laravel::test]
 async fn the_activation_page_renders(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
 
