@@ -1,0 +1,20 @@
+{% extends "layouts.app" %}
+
+{% block title %}Sign in — {{ app_name }}{% endblock %}
+
+{% block body %}
+    <section class="mx-auto flex w-full max-w-md flex-col justify-center px-6 py-20 sm:px-8">
+        <p class="text-xs font-medium uppercase tracking-[0.22em] text-[#706f6c]">SSH key</p>
+        <h1 class="mt-5 font-serif text-5xl leading-none tracking-tight">Sign in as {{ name }}?</h1>
+        <p class="mt-5 text-sm leading-relaxed text-[#706f6c]">
+            This one-time link signs this browser in to your account. Confirm to continue.
+        </p>
+
+        <form method="POST" action="/login/link/{{ token }}" class="mt-8">
+            {{ csrf_field() }}
+            <button type="submit" class="w-full rounded-full bg-[#1b1b18] px-5 py-3 text-sm font-medium text-[#faf9f6] transition hover:bg-[#33322e]">
+                Sign in as {{ name }}
+            </button>
+        </form>
+    </section>
+{% endblock %}
