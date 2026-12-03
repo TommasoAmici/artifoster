@@ -23,6 +23,12 @@ fn sign(namespace: &str, challenge: &str) -> String {
         .expect("the signature encodes")
 }
 
+fn closed_signups() -> Application {
+    app::testing::configure()
+        .with_envs([("SIGNUPS_ENABLED", "false")])
+        .create()
+}
+
 async fn link_key(user: &User) -> laravel::Result<()> {
     let key = PublicKey::from_openssh(&public_key()).expect("valid key");
 
@@ -181,6 +187,39 @@ async fn a_new_ssh_key_can_create_an_account(app: Application) -> laravel::Resul
 
     app.assert_database_count("users", 1).await;
     app.assert_database_count("ssh_keys", 1).await;
+
+    Ok(())
+}
+
+#[laravel::test(app = closed_signups)]
+async fn a_new_ssh_key_cannot_create_an_account_when_signups_are_closed(app: Application) {
+    app.post("/api/ssh/challenges")
+        .json(json!({ "name": "First login", "public_key": public_key() }))
+        .await
+        .assert_forbidden();
+
+    app.assert_database_count("users", 0).await;
+}
+
+#[laravel::test(app = closed_signups)]
+async fn an_existing_ssh_key_still_signs_in_when_signups_are_closed(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    link_key(&user).await?;
+
+    let started = app
+        .post("/api/ssh/challenges")
+        .json(json!({ "name": "Claude Code", "public_key": public_key() }))
+        .await;
+    started.assert_ok();
+
+    let challenge = started.json()["challenge"].as_str().unwrap().to_owned();
+    let signature = sign("artifoster-login@v1", &challenge);
+
+    app.post("/api/ssh/login")
+        .json(json!({ "challenge": challenge, "signature": signature }))
+        .await
+        .assert_ok()
+        .assert_json_path("user.id", user.id);
 
     Ok(())
 }

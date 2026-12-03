@@ -20,9 +20,15 @@
             <button type="button" id="passkey-login" class="flex w-full items-center justify-center rounded-full bg-[#1b1b18] px-5 py-3 text-sm font-medium text-[#faf9f6] transition hover:bg-[#33322e]">
                 Sign in with a passkey
             </button>
-            <a href="/register" class="flex w-full items-center justify-center rounded-full border border-[#1b1b18]/15 px-5 py-3 text-sm font-medium text-[#1b1b18] transition hover:border-[#1b1b18]/40">
-                Create an account with a passkey
-            </a>
+            {% if signups_enabled %}
+                <a href="/register" class="flex w-full items-center justify-center rounded-full border border-[#1b1b18]/15 px-5 py-3 text-sm font-medium text-[#1b1b18] transition hover:border-[#1b1b18]/40">
+                    Create an account with a passkey
+                </a>
+            {% else %}
+                <p class="px-2 text-xs leading-relaxed text-[#706f6c]">
+                    Sign-ups are closed. Ask the administrator for an account.
+                </p>
+            {% endif %}
             <button type="button" id="passkey-saved" class="w-full text-center text-xs text-[#706f6c] underline decoration-[#1b1b18]/20 underline-offset-4 transition hover:text-[#1b1b18]">
                 Can't find your passkey? Sign in with a saved one
             </button>

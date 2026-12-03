@@ -261,3 +261,32 @@ async fn the_login_page_offers_passkeys(app: Application) {
         .assert_view_is("auth.register")
         .assert_see("Create with a passkey");
 }
+
+fn closed_signups() -> Application {
+    app::testing::configure()
+        .with_envs([("SIGNUPS_ENABLED", "false")])
+        .create()
+}
+
+#[laravel::test(app = closed_signups)]
+async fn passkey_sign_ups_can_be_closed(app: Application) {
+    app.get("/register").await.assert_forbidden();
+
+    app.post("/webauthn/register/options")
+        .json(json!({ "name": "Closed Signup" }))
+        .await
+        .assert_forbidden();
+
+    app.post("/webauthn/register/verify")
+        .json(json!({}))
+        .await
+        .assert_forbidden();
+
+    app.get("/login")
+        .await
+        .assert_ok()
+        .assert_see("Sign-ups are closed.")
+        .assert_dont_see("Create an account with a passkey");
+
+    app.assert_database_count("users", 0).await;
+}

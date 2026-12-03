@@ -11,6 +11,7 @@ use webauthn_rs::prelude::{
     PublicKeyCredential, RegisterPublicKeyCredential, RequestChallengeResponse, Uuid,
 };
 
+use super::ensure_signups_open;
 use crate::config::WebauthnSettings;
 use crate::models::{Passkey, User};
 
@@ -33,11 +34,15 @@ struct PendingRegistration {
     name: String,
 }
 
-pub async fn register_page() -> View {
-    view("auth.register", data! {})
+pub async fn register_page() -> laravel::Result<View> {
+    ensure_signups_open()?;
+
+    Ok(view("auth.register", data! {}))
 }
 
 pub async fn register_options(session: Session, request: Request) -> laravel::Result<Json<serde_json::Value>> {
+    ensure_signups_open()?;
+
     let input: StartRegistration = parse_json(&request)?;
     let name = input.name.trim();
 
@@ -78,6 +83,8 @@ pub async fn register_verify(
     session: Session,
     request: Request,
 ) -> laravel::Result<Json<serde_json::Value>> {
+    ensure_signups_open()?;
+
     let Some(state) = session.pull::<PasskeyRegistration>("webauthn.registration") else {
         laravel::abort!(400, "Start the passkey registration again.");
     };

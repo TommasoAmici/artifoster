@@ -5,6 +5,7 @@ use laravel::time::ToSpan;
 use laravel::validation::invalid;
 use serde_json::{Value, json};
 
+use super::ensure_signups_open;
 use crate::models::{AgentToken, LoginLink, SshChallenge, SshChallengeKind, SshKey, SshLinkCode, User};
 use crate::support::ssh::{LINK_NAMESPACE, LOGIN_NAMESPACE, parse_public_key, verify};
 
@@ -75,7 +76,11 @@ pub async fn start(Json(input): Json<StartRequest>) -> laravel::Result<Response>
                 300,
             ),
             Some(_) => laravel::abort!(403, "That SSH key has been revoked."),
-            None => (SshChallengeKind::Enroll, None, LOGIN_NAMESPACE, 10.minutes(), 600),
+            None => {
+                ensure_signups_open()?;
+
+                (SshChallengeKind::Enroll, None, LOGIN_NAMESPACE, 10.minutes(), 600)
+            }
         },
     };
 
@@ -139,6 +144,8 @@ pub async fn login(Json(input): Json<VerifyRequest>) -> laravel::Result<Response
     let mut key = match SshKey::find_active(&challenge.fingerprint).await? {
         Some(key) => key,
         None if challenge.kind == SshChallengeKind::Enroll => {
+            ensure_signups_open()?;
+
             let user = create!(User {
                 name: &challenge.key_label,
             })

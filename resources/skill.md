@@ -48,7 +48,8 @@ That prints JSON with `token` and `browser_url`. Give `browser_url` to the user
 so they can open a signed-in session, and keep `token` for the API. The token is
 the same one used in the `Authorization: Bearer` header below.
 
-A brand-new SSH key can also create an account on its first login.
+A brand-new SSH key can also create an account on its first login, unless the
+operator has closed sign-ups.
 
 The protocol is simple if the helper is unavailable: `POST /api/ssh/challenges`
 with `{"name":"...","public_key":"..."}`, sign `challenge` with
