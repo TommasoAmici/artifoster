@@ -11,10 +11,7 @@ pub struct GrantQuery {
     next: Option<String>,
 }
 
-pub async fn grant(
-    Params(public_id): Params<String>,
-    Query(query): Query<GrantQuery>,
-) -> laravel::Result<Redirect> {
+pub async fn grant(Params(public_id): Params<String>, Query(query): Query<GrantQuery>) -> laravel::Result<Redirect> {
     let artifact = find(&public_id).await?;
 
     if !grant_is_valid(&public_id, &query.grant) {
@@ -153,7 +150,9 @@ pub async fn versioned_entry(
     }
 
     if !request.path().ends_with('/') {
-        return Ok(Redirect::to(&artifact.version_path(version)).permanent().into_response());
+        return Ok(Redirect::to(&artifact.version_path(version))
+            .permanent()
+            .into_response());
     }
 
     serve(&artifact, &artifact_version, true, None, &request).await

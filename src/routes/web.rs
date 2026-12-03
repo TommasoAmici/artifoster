@@ -54,7 +54,10 @@ pub fn routes(route: &mut Router) {
             route.get("/artifacts/{artifact}", manage_artifacts::show);
             route.put("/artifacts/{artifact}", manage_artifacts::update);
             route.delete("/artifacts/{artifact}", manage_artifacts::destroy);
-            route.delete("/artifacts/{artifact}/versions/{version}", manage_artifacts::destroy_version);
+            route.delete(
+                "/artifacts/{artifact}/versions/{version}",
+                manage_artifacts::destroy_version,
+            );
             route.post("/artifacts/{artifact}/shares", artifact_shares::store);
             route.delete(
                 "/artifacts/{artifact}/shares/{artifact_share}",

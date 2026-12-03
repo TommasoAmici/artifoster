@@ -121,9 +121,7 @@ async fn expired_share_links_stop_working(app: Application) -> laravel::Result<(
     app.get(&path).await.assert_not_found();
 
     let token = path.strip_prefix("/_share/").expect("the share path carries its token");
-    app.get(format!("/_p/{token}/private-demo/"))
-        .await
-        .assert_not_found();
+    app.get(format!("/_p/{token}/private-demo/")).await.assert_not_found();
 
     Ok(())
 }
@@ -189,9 +187,7 @@ async fn share_access_is_bound_to_one_artifact(app: Application) -> laravel::Res
     app.get(&target).await.assert_ok().assert_see("secret");
 
     let token = path.strip_prefix("/_share/").expect("the share path carries its token");
-    app.get(format!("/_p/{token}/{}/", other.slug))
-        .await
-        .assert_not_found();
+    app.get(format!("/_p/{token}/{}/", other.slug)).await.assert_not_found();
     app.get(other.public_path()).await.assert_not_found();
 
     Ok(())

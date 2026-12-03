@@ -126,7 +126,10 @@ async fn the_artifact_page_lists_version_history(app: Application) -> laravel::R
         .assert_see(&artifact.version_url(1))
         .assert_dont_see("/open");
 
-    app.get("/artifacts/convert/open").acting_as(&user).await.assert_not_found();
+    app.get("/artifacts/convert/open")
+        .acting_as(&user)
+        .await
+        .assert_not_found();
 
     Ok(())
 }
