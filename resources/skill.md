@@ -24,7 +24,7 @@ code the user approves in the browser.
 Download the helper and run it yourself with a key the user already owns. The
 user never needs to copy a command.
 
-First time, when the user already has an account: use `--bootstrap`.
+To start with a browser approval: use `--bootstrap`.
 
 ```sh
 curl -fsSL %BASE_URL%/artifoster-login.py -o /tmp/artifoster-login.py
@@ -32,9 +32,11 @@ python3 /tmp/artifoster-login.py --server %BASE_URL% --key ~/.ssh/id_ed25519 --b
 ```
 
 The script prints a `verification_url` to stderr and waits. Give that URL to the
-user. They approve the agent with their passkey, and the SSH key is linked to
-their account as part of the approval. The script then prints the agent token.
-No code or command needs to be copied.
+user. They approve the agent with their passkey, and the script then prints the
+agent token. No code or command needs to be copied.
+
+Linking a key to an existing account from the browser is a separate step: the
+Account page offers **Link an SSH key** with a one-time `--link-code`.
 
 After the key is linked, log in without browser approval:
 
@@ -46,9 +48,7 @@ That prints JSON with `token` and `browser_url`. Give `browser_url` to the user
 so they can open a signed-in session, and keep `token` for the API. The token is
 the same one used in the `Authorization: Bearer` header below.
 
-A brand-new SSH key can also create an account on its first login. If the user
-prefers to attach a key to an existing account from the browser, the Account page
-offers **Link an SSH key** with a one-time `--link-code`.
+A brand-new SSH key can also create an account on its first login.
 
 The protocol is simple if the helper is unavailable: `POST /api/ssh/challenges`
 with `{"name":"...","public_key":"..."}`, sign `challenge` with
@@ -99,8 +99,9 @@ same call again after edits.
 
 Sending `files` publishes a new version and keeps the previous one online. The
 main `url` always serves the latest version; `version_url` points at an immutable
-copy of this version at `/a/{sqid}/{slug}/v/{version}/`. Relative assets keep
-working inside that version because they resolve under the versioned path.
+copy of this version at `/a/{public_id}/{slug}/v/{version}/`. The `public_id` is
+a random, unguessable identifier, so URLs are not enumerable. Relative assets
+keep working inside that version because they resolve under the versioned path.
 
 ```http
 PUT %BASE_URL%/api/artifacts/inches-to-cm
@@ -137,8 +138,8 @@ Content-Type: application/json
   (binary). Paths are relative and may not contain `..` or start with `/`.
 - The artifact limit is 5 MB across all files and 200 files.
 
-The response is `201` when created and `200` when updated. It includes `url`,
-`version_url`, `version`, and the file list.
+The response is `201` when created and `200` when updated. It includes
+`public_id`, `url`, `version_url`, `version`, and the file list.
 
 When updating, send only the fields you want to change. Omit `files` to change
 metadata only; send `files` to publish a new version with a complete replacement
@@ -163,7 +164,9 @@ can point someone at the exact version they are discussing.
 Give the user the `url` from the publish response. For a private artifact, do
 not share that URL; tell them it is in their Artifoster dashboard instead. From
 the artifact's page they can create a share link that lets other people open it
-without signing in, with an expiry and a revoke button.
+without signing in, with an expiry and a revoke button. A share link starts at
+`/_share/{token}` and redirects to a capability URL under `/_p/`; keep the full
+link intact, because the token is what grants access.
 
 ## Good artifacts
 
