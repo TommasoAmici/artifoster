@@ -69,6 +69,48 @@ async fn a_passkey_can_create_an_account_and_sign_in_again(app: Application) -> 
 }
 
 #[laravel::test]
+async fn saved_passkeys_can_still_sign_in(app: Application) -> laravel::Result<()> {
+    let mut authenticator = SoftPasskey::new(true);
+
+    let options = app
+        .post("/webauthn/register/options")
+        .json(json!({ "name": "Legacy Passkey" }))
+        .await;
+    let creation: CreationChallengeResponse = serde_json::from_value(options.json()).unwrap();
+    let credential = authenticator
+        .do_registration(origin(), creation)
+        .expect("the soft passkey registers");
+
+    app.post("/webauthn/register/verify")
+        .with_cookies_from(&options)
+        .json(serde_json::to_value(credential).unwrap())
+        .await
+        .assert_ok();
+
+    let options = app.post("/webauthn/login/options/saved").await;
+    options.assert_ok();
+
+    let payload = options.json();
+    let listed = payload["publicKey"]["allowCredentials"]
+        .as_array()
+        .is_some_and(|credentials| !credentials.is_empty());
+    assert!(listed, "the saved fallback lists existing credentials");
+
+    let request: RequestChallengeResponse = serde_json::from_value(payload).unwrap();
+    let credential = authenticator
+        .do_authentication(origin(), request)
+        .expect("the soft passkey authenticates");
+
+    app.post("/webauthn/login/verify")
+        .with_cookies_from(&options)
+        .json(serde_json::to_value(credential).unwrap())
+        .await
+        .assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn a_signed_in_user_can_add_another_passkey(app: Application) -> laravel::Result<()> {
     let mut first = SoftPasskey::new(true);
     let options = app

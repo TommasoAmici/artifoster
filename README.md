@@ -41,6 +41,8 @@ with an SSH key, and any number of sign-in methods can be attached to it.
   HTTP; in production the site must be served over HTTPS. The relying party
   defaults to `APP_URL`; set `WEBAUTHN_RP_ID`, `WEBAUTHN_RP_ORIGIN`, and
   `WEBAUTHN_RP_NAME` when the public origin differs from the internal one.
+  New passkeys are discoverable; if an older passkey does not appear in the
+  system picker, use **Sign in with a saved one** on the login page.
 - **SSH keys** log in on their own; a new key creates an account. To attach a key
   to an existing account, the agent runs the helper with `--bootstrap`; the user
   only opens the approval URL and approves with their passkey, and the key is

@@ -158,12 +158,12 @@ async function addPasskey() {
     window.location.reload();
 }
 
-async function loginWithPasskey() {
+async function loginWithPasskey(url = '/webauthn/login/options') {
     if (!passkeysAvailable()) {
         throw new Error('This browser does not support passkeys.');
     }
 
-    const options = await postJson('/webauthn/login/options');
+    const options = await postJson(url);
     const credential = await navigator.credentials.get({
         publicKey: decodeRequestOptions(options),
     });
@@ -185,6 +185,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
         try {
             await loginWithPasskey();
+        } catch (error) {
+            showError(loginError, error);
+        }
+    });
+
+    const saved = document.querySelector('#passkey-saved');
+
+    saved?.addEventListener('click', async () => {
+        clearError(loginError);
+
+        try {
+            await loginWithPasskey('/webauthn/login/options/saved');
         } catch (error) {
             showError(loginError, error);
         }
