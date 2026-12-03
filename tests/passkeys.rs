@@ -257,7 +257,7 @@ async fn the_first_passkey_can_create_the_only_account_when_signups_are_closed(
         .await;
     options.assert_ok();
 
-    let creation: CreationChallengeResponse = serde_json::from_value(options.json()).unwrap();
+    let creation = soft_creation(&options.json());
     let credential = authenticator
         .do_registration(origin(), creation)
         .expect("the soft passkey registers");
