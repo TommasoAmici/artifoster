@@ -4,6 +4,9 @@
 The script proves possession of the private key by signing a short challenge
 with ssh-keygen. It then prints a one-time browser login URL and an agent token.
 
+Only use a server you trust: signing a challenge is a credential operation. The
+script refuses plain HTTP for a remote host and pins the signing namespaces.
+
 Examples:
     python3 scripts/artifoster-login.py --server http://localhost:8000
     python3 scripts/artifoster-login.py --server https://example.com \
@@ -21,6 +24,10 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from urllib.parse import urlparse
+
+LOGIN_NAMESPACE = "artifoster-login@v1"
+LINK_NAMESPACE = "artifoster-key-link@v1"
 
 
 def request_json(url: str, payload: dict) -> tuple[int, dict]:
@@ -73,10 +80,10 @@ def fail(message: str, status: int = 1) -> int:
     return status
 
 
-def bootstrap(server: str, name: str, openssh_key: str) -> int:
+def bootstrap(server: str, name: str) -> int:
     status, started = request_json(
         f"{server}/api/agent/login",
-        {"name": name, "public_key": openssh_key},
+        {"name": name},
     )
 
     if status != 200:
@@ -87,7 +94,7 @@ def bootstrap(server: str, name: str, openssh_key: str) -> int:
     interval = started.get("interval", 2)
 
     print(
-        "Open this URL to approve this agent and link its SSH key:\n"
+        "Open this URL to approve this agent:\n"
         f"{verification_url}\n",
         file=sys.stderr,
     )
@@ -123,7 +130,7 @@ def main() -> int:
     parser.add_argument(
         "--bootstrap",
         action="store_true",
-        help="Ask the user to approve a device login and link this key to their account",
+        help="Ask the user to approve a device login, then print the agent token",
     )
     parser.add_argument(
         "--link-code",
@@ -135,13 +142,20 @@ def main() -> int:
     server = args.server.rstrip("/")
     key = Path(args.key).expanduser()
 
+    if args.bootstrap and args.link_code:
+        return fail("Use either --bootstrap or --link-code, not both.")
+
+    parsed = urlparse(server)
+    if parsed.scheme != "https" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
+        return fail(f"Refusing to send credentials to {server}: use https:// for a remote server.")
+
+    if args.bootstrap:
+        return bootstrap(server, args.name)
+
     try:
         openssh_key = public_key(key)
     except (OSError, subprocess.CalledProcessError) as error:
         return fail(f"Could not read the public key for {key}: {error}")
-
-    if args.bootstrap:
-        return bootstrap(server, args.name, openssh_key)
 
     start = {
         "name": args.name,
@@ -156,6 +170,11 @@ def main() -> int:
         return fail(challenge.get("message", json.dumps(challenge)), status)
 
     namespace = challenge["namespace"]
+    expected = LINK_NAMESPACE if args.link_code else LOGIN_NAMESPACE
+
+    if namespace != expected:
+        return fail(f"Unexpected signing namespace from {server}; refusing to sign.")
+
     message = challenge["challenge"]
 
     try:
