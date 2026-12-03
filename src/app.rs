@@ -70,8 +70,7 @@ fn same_host(app_url: &str, artifacts_host: &str) -> bool {
     Url::parse(app_url)
         .ok()
         .and_then(|url| url.host_str().map(str::to_owned))
-        .as_deref()
-        == Some(artifacts_host)
+        .is_some_and(|host| host.eq_ignore_ascii_case(artifacts_host))
 }
 
 /// Trust the reverse proxies named in `TRUSTED_PROXIES`, such as `10.0.0.0/8`.
@@ -103,6 +102,7 @@ mod tests {
     fn compares_hosts_not_ports_and_ignores_case() {
         assert!(same_host("http://same.example:8000", "same.example"));
         assert!(same_host("https://SAME.example", "same.example"));
+        assert!(same_host("https://same.example", "SAME.example"));
         assert!(!same_host("https://one.example", "two.example"));
     }
 }

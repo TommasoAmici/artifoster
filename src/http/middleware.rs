@@ -36,7 +36,7 @@ pub async fn require_artifacts_origin(request: Request, next: Next) -> Response 
     let config = laravel::config();
     let artifacts = config.section::<Artifacts>();
 
-    if hostname(&request.host()) != artifacts.host() {
+    if !hostname(&request.host()).eq_ignore_ascii_case(artifacts.host()) {
         let current_origin = request.origin();
         let full_url = request.full_url();
         let path = full_url.strip_prefix(&current_origin).unwrap_or(request.path());
