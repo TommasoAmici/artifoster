@@ -565,6 +565,35 @@ async fn public_urls_require_the_exact_slug(app: Application) -> laravel::Result
 }
 
 #[laravel::test]
+async fn another_users_private_artifact_stays_hidden(app: Application) -> laravel::Result<()> {
+    let owner = User::factory().create().await?;
+    let other = User::factory().create().await?;
+    let token = agent_token(&owner).await?;
+
+    let mut payload = page("secret");
+    payload["visibility"] = json!("private");
+
+    app.put("/api/artifacts/secret")
+        .token(&token)
+        .json(payload)
+        .await
+        .assert_created();
+
+    let artifact = published(&owner, "secret").await?;
+    let unknown_token = "a".repeat(43);
+
+    app.get(artifact.public_path())
+        .acting_as(&other)
+        .await
+        .assert_not_found();
+    app.get(format!("/_p/{unknown_token}/{}/", artifact.slug))
+        .await
+        .assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn grant_tokens_are_bound_to_their_artifact(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let token = agent_token(&user).await?;
