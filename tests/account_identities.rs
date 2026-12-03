@@ -1,4 +1,6 @@
-use app::models::{SshLinkCode, User};
+use app::models::{Passkey, SshLinkCode, User};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
@@ -91,7 +93,7 @@ async fn a_passkey_and_an_ssh_key_open_the_same_account(app: Application) -> lar
         .assert_json_path("user.id", user.id);
 
     let options = app.post("/webauthn/login/options").await;
-    let request: RequestChallengeResponse = serde_json::from_value(options.json()).unwrap();
+    let request = discoverable_request(&options.json()).await;
     let credential = authenticator
         .do_authentication(origin(), request)
         .expect("the passkey authenticates");
@@ -105,4 +107,42 @@ async fn a_passkey_and_an_ssh_key_open_the_same_account(app: Application) -> lar
     app.assert_database_count("users", 1).await;
 
     Ok(())
+}
+
+#[laravel::test]
+async fn a_duplicate_email_is_rejected_without_a_server_error(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let other = User::factory().create().await?;
+    let email = other.email.clone().expect("the factory sets an email");
+
+    app.put("/account")
+        .acting_as(&user)
+        .json(json!({ "name": "Renamed", "email": email }))
+        .await
+        .assert_status(422)
+        .assert_json_path("errors.email.0", "That email is already in use.");
+
+    let stored = User::find(user.id).await?.expect("the user still exists");
+
+    assert_eq!(stored.email, user.email);
+
+    Ok(())
+}
+
+/// A discoverable authenticator knows its credential; SoftPasskey needs to be
+/// told which one to use even though the server sends no credential list.
+async fn discoverable_request(options: &serde_json::Value) -> RequestChallengeResponse {
+    let stored = Passkey::query()
+        .first()
+        .await
+        .expect("the passkey query succeeds")
+        .expect("a passkey is stored");
+    let mut options = options.clone();
+
+    options["publicKey"]["allowCredentials"] = json!([{
+        "type": "public-key",
+        "id": URL_SAFE_NO_PAD.encode(&stored.credential_id),
+    }]);
+
+    serde_json::from_value(options).expect("the options decode")
 }

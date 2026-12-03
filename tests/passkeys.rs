@@ -1,3 +1,7 @@
+use app::models::{Passkey, User};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use laravel::model::create;
 use laravel::testing::prelude::*;
 use url::Url;
 use webauthn_authenticator_rs::WebauthnAuthenticator;
@@ -42,9 +46,11 @@ async fn a_passkey_can_create_an_account_and_sign_in_again(app: Application) -> 
     app.assert_database_count("passkeys", 1).await;
 
     let options = app.post("/webauthn/login/options").await;
-    options.assert_ok();
+    options
+        .assert_ok()
+        .assert_json_path("publicKey.allowCredentials", json!([]));
 
-    let request: RequestChallengeResponse = serde_json::from_value(options.json()).unwrap();
+    let request = discoverable_request(&options.json()).await;
     let credential = authenticator
         .do_authentication(origin(), request)
         .expect("the soft passkey authenticates");
@@ -141,11 +147,62 @@ async fn a_registration_challenge_cannot_be_replayed(app: Application) {
 }
 
 #[laravel::test]
+async fn register_options_alone_creates_no_user(app: Application) {
+    app.post("/webauthn/register/options")
+        .json(json!({ "name": "Abandoned Ceremony" }))
+        .await
+        .assert_ok();
+
+    app.assert_database_count("users", 0).await;
+}
+
+#[laravel::test]
 async fn login_options_report_when_no_passkeys_exist(app: Application) {
     app.post("/webauthn/login/options")
         .await
         .assert_not_found()
         .assert_json_path("error", "no_passkeys");
+}
+
+#[laravel::test]
+async fn a_user_cannot_register_more_than_the_passkey_limit(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    for index in 0..10u8 {
+        create!(Passkey {
+            user_id: user.id,
+            credential_id: vec![index; 16],
+            passkey: "{}".to_owned(),
+            label: format!("Key {index}"),
+        })
+        .await?;
+    }
+
+    app.post("/webauthn/passkeys/options")
+        .acting_as(&user)
+        .await
+        .assert_status(422);
+
+    Ok(())
+}
+
+/// SoftPasskey cannot discover credentials on its own, so hand it the one a
+/// real authenticator would have found while the server still sends an empty
+/// allowCredentials list.
+async fn discoverable_request(options: &serde_json::Value) -> RequestChallengeResponse {
+    let stored = Passkey::query()
+        .first()
+        .await
+        .expect("the passkey query succeeds")
+        .expect("a passkey is stored");
+    let mut options = options.clone();
+
+    options["publicKey"]["allowCredentials"] = json!([{
+        "type": "public-key",
+        "id": URL_SAFE_NO_PAD.encode(&stored.credential_id),
+    }]);
+
+    serde_json::from_value(options).expect("the options decode")
 }
 
 #[laravel::test]

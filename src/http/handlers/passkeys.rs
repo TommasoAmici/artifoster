@@ -1,20 +1,31 @@
 use laravel::auth::Auth;
+use laravel::db;
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::view::View;
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use webauthn_rs::prelude::{
-    CreationChallengeResponse, PasskeyAuthentication, PasskeyRegistration, PublicKeyCredential,
-    RegisterPublicKeyCredential, RequestChallengeResponse, Uuid,
+    CreationChallengeResponse, Passkey as WebauthnPasskey, PasskeyAuthentication, PasskeyRegistration,
+    PublicKeyCredential, RegisterPublicKeyCredential, RequestChallengeResponse, Uuid,
 };
 
 use crate::config::WebauthnSettings;
 use crate::models::{Passkey, User};
 
+/// Enough for a phone, a laptop and a backup key without letting one account
+/// grow a credential list large enough to strain the login ceremony.
+const MAX_PASSKEYS: u64 = 10;
+
 #[derive(Deserialize)]
 struct StartRegistration {
+    name: String,
+}
+
+#[derive(Deserialize, Serialize)]
+struct PendingRegistration {
+    handle: String,
     name: String,
 }
 
@@ -38,27 +49,21 @@ pub async fn register_options(session: Session, request: Request) -> laravel::Re
     };
 
     let handle = laravel::str::uuid().to_string();
-    let user = create!(User {
-        name,
-        webauthn_user_handle: &handle,
-    })
-    .await?;
-
     let uuid = Uuid::parse_str(&handle)
         .map_err(|_| laravel::abort_with(StatusCode::INTERNAL_SERVER_ERROR, "Invalid user handle."))?;
 
-    let (options, state) = match webauthn.start_passkey_registration(uuid, &handle, name, None) {
-        Ok(result) => result,
-        Err(error) => {
-            user.delete().await?;
-
-            return Err(laravel::abort_with(StatusCode::BAD_REQUEST, error.to_string()));
-        }
-    };
+    let (options, state) = webauthn
+        .start_passkey_registration(uuid, &handle, name, None)
+        .map_err(|error| laravel::abort_with(StatusCode::BAD_REQUEST, error.to_string()))?;
 
     session.put("webauthn.registration", &state);
-    session.put("webauthn.user_id", user.id);
-    session.put("webauthn.new_user", true);
+    session.put(
+        "webauthn.pending_registration",
+        &PendingRegistration {
+            handle,
+            name: name.to_owned(),
+        },
+    );
 
     Ok(Json(options))
 }
@@ -71,8 +76,9 @@ pub async fn register_verify(
     let Some(state) = session.pull::<PasskeyRegistration>("webauthn.registration") else {
         laravel::abort!(400, "Start the passkey registration again.");
     };
-    let user_id = session.pull::<u64>("webauthn.user_id").or_abort(400)?;
-    let new_user = session.pull::<bool>("webauthn.new_user").unwrap_or(false);
+    let Some(pending) = session.pull::<PendingRegistration>("webauthn.pending_registration") else {
+        laravel::abort!(400, "Start the passkey registration again.");
+    };
 
     let credential: RegisterPublicKeyCredential = parse_json(&request)?;
 
@@ -83,16 +89,9 @@ pub async fn register_verify(
         laravel::abort!(500, "WebAuthn is not configured.");
     };
 
-    let passkey = match webauthn.finish_passkey_registration(&credential, &state) {
-        Ok(passkey) => passkey,
-        Err(error) => {
-            if new_user && let Some(user) = User::find(user_id).await? {
-                user.delete().await?;
-            }
-
-            return Err(laravel::abort_with(StatusCode::BAD_REQUEST, error.to_string()));
-        }
-    };
+    let passkey = webauthn
+        .finish_passkey_registration(&credential, &state)
+        .map_err(|error| laravel::abort_with(StatusCode::BAD_REQUEST, error.to_string()))?;
 
     if Passkey::find_by_credential_id(passkey.cred_id()).await?.is_some() {
         laravel::abort!(409, "That passkey is already registered.");
@@ -101,15 +100,27 @@ pub async fn register_verify(
     let encoded = serde_json::to_string(&passkey)
         .map_err(|error| laravel::Error::new(StatusCode::INTERNAL_SERVER_ERROR, error))?;
 
-    create!(Passkey {
-        user_id,
-        credential_id: passkey.cred_id().to_vec(),
-        passkey: encoded,
-        label: "Passkey".to_owned(),
+    // The user only exists once the ceremony succeeds, so an abandoned or
+    // failed registration leaves no account behind.
+    let user = db::transaction(async |_| {
+        let user = create!(User {
+            name: &pending.name,
+            webauthn_user_handle: &pending.handle,
+        })
+        .await?;
+
+        create!(Passkey {
+            user_id: user.id,
+            credential_id: passkey.cred_id().to_vec(),
+            passkey: &encoded,
+            label: "Passkey".to_owned(),
+        })
+        .await?;
+
+        Ok(user)
     })
     .await?;
 
-    let user = User::find(user_id).await?.or_abort(404)?;
     auth.login(&user).remember(true).await?;
 
     Ok(Json(json!({ "ok": true })))
@@ -123,18 +134,17 @@ pub async fn login_options(session: Session) -> laravel::Result<Response> {
         laravel::abort!(500, "WebAuthn is not configured.");
     };
 
-    let rows = Passkey::query().get().await?;
-    let passkeys = rows.iter().filter_map(Passkey::webauthn).collect::<Vec<_>>();
-
-    if passkeys.is_empty() {
+    if !Passkey::query().exists().await? {
         return Ok(Response::new((
             StatusCode::NOT_FOUND,
             Json(json!({ "error": "no_passkeys", "message": "No passkeys are registered yet." })),
         )));
     }
 
+    // Discoverable credentials let the authenticator choose the account, so the
+    // options never enumerate (or load) every passkey in the instance.
     let (options, state) = webauthn
-        .start_passkey_authentication(&passkeys)
+        .start_passkey_authentication(&[])
         .map_err(|error| laravel::abort_with(StatusCode::BAD_REQUEST, error.to_string()))?;
 
     session.put("webauthn.authentication", &state);
@@ -160,17 +170,18 @@ pub async fn login_verify(
         laravel::abort!(500, "WebAuthn is not configured.");
     };
 
-    let result = webauthn
-        .finish_passkey_authentication(&credential, &state)
-        .map_err(|error| laravel::abort_with(StatusCode::UNAUTHORIZED, error.to_string()))?;
-
-    let Some(mut stored) = Passkey::find_by_credential_id(result.cred_id()).await? else {
+    let Some(mut stored) = Passkey::find_by_credential_id(credential.get_credential_id()).await? else {
         laravel::abort!(401, "That passkey isn't registered.");
     };
 
     let Some(mut passkey) = stored.webauthn() else {
         laravel::abort!(500, "The registered passkey could not be read.");
     };
+
+    let state = authentication_with_credential(state, &passkey)?;
+    let result = webauthn
+        .finish_passkey_authentication(&credential, &state)
+        .map_err(|error| laravel::abort_with(StatusCode::UNAUTHORIZED, error.to_string()))?;
 
     if passkey.update_credential(&result).is_none() {
         laravel::abort!(401, "That passkey doesn't match.");
@@ -202,6 +213,8 @@ pub async fn add_options(
         laravel::abort!(500, "WebAuthn is not configured.");
     };
 
+    ensure_under_passkey_cap(user.id).await?;
+
     let handle = match &user.webauthn_user_handle {
         Some(handle) => handle.clone(),
         None => {
@@ -232,7 +245,6 @@ pub async fn add_options(
 
     session.put("webauthn.registration", &state);
     session.put("webauthn.user_id", user.id);
-    session.put("webauthn.new_user", false);
 
     Ok(Json(options))
 }
@@ -250,6 +262,8 @@ pub async fn add_verify(
     if user_id != user.id {
         laravel::abort!(403);
     }
+
+    ensure_under_passkey_cap(user.id).await?;
 
     let credential: RegisterPublicKeyCredential = parse_json(&request)?;
 
@@ -290,6 +304,42 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, passkey: Passkey)
     passkey.delete().await?;
 
     Ok(redirect!(crate::http::handlers::account::show).with("status", "Passkey removed."))
+}
+
+async fn ensure_under_passkey_cap(user_id: u64) -> laravel::Result<()> {
+    let count = Passkey::query().filter(Passkey::user_id.eq(user_id)).count().await?;
+
+    if count >= MAX_PASSKEYS {
+        laravel::abort!(422, format!("You can add at most {MAX_PASSKEYS} passkeys."));
+    }
+
+    Ok(())
+}
+
+/// webauthn-rs starts a discoverable ceremony with no credentials in the state
+/// and offers no setter on `PasskeyAuthentication`. Once the authenticator names
+/// its credential, put that single credential back into the state so the
+/// signature can be verified.
+fn authentication_with_credential(
+    state: PasskeyAuthentication,
+    passkey: &WebauthnPasskey,
+) -> laravel::Result<PasskeyAuthentication> {
+    let mut state =
+        serde_json::to_value(state).map_err(|error| laravel::Error::new(StatusCode::INTERNAL_SERVER_ERROR, error))?;
+    let passkey =
+        serde_json::to_value(passkey).map_err(|error| laravel::Error::new(StatusCode::INTERNAL_SERVER_ERROR, error))?;
+    let credential = passkey.get("cred").cloned().or_abort(500)?;
+
+    {
+        let state = state.as_object_mut().or_abort(500)?;
+        let authentication = state
+            .get_mut("ast")
+            .and_then(serde_json::Value::as_object_mut)
+            .or_abort(500)?;
+        authentication.insert("credentials".to_owned(), serde_json::Value::Array(vec![credential]));
+    }
+
+    serde_json::from_value(state).map_err(|error| laravel::Error::new(StatusCode::INTERNAL_SERVER_ERROR, error))
 }
 
 fn parse_json<T: DeserializeOwned>(request: &Request) -> laravel::Result<T> {

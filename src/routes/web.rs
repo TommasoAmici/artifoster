@@ -6,10 +6,10 @@ use crate::http::handlers::{
     account, activations, agent_tokens, artifact_shares, auth, dashboard, login_links, manage_artifacts, passkeys,
     skill, ssh_keys, welcome,
 };
-use crate::http::middleware::share_user;
+use crate::http::middleware::{security_headers, share_user};
 
 pub fn routes(route: &mut Router) {
-    route.middleware(share_user).group(|route| {
+    route.middleware((share_user, security_headers)).group(|route| {
         route.get("/", welcome::show);
         route.get("/skill.md", skill::show);
         route.get("/artifoster-login.py", skill::script);
@@ -68,10 +68,18 @@ pub fn routes(route: &mut Router) {
 
             route.delete("/agent-tokens/{agent_token}", agent_tokens::destroy);
 
-            route.get("/activate", activations::index);
-            route.get("/activate/{code}", activations::show);
-            route.post("/activate", activations::redirect_to_code);
-            route.post("/activate/{code}", activations::store);
+            route
+                .get("/activate", activations::index)
+                .middleware(Throttle::per_minute(10));
+            route
+                .get("/activate/{code}", activations::show)
+                .middleware(Throttle::per_minute(10));
+            route
+                .post("/activate", activations::redirect_to_code)
+                .middleware(Throttle::per_minute(10));
+            route
+                .post("/activate/{code}", activations::store)
+                .middleware(Throttle::per_minute(10));
         });
 
         route

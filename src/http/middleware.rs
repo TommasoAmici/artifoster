@@ -5,6 +5,22 @@ use crate::config::Artifacts;
 use crate::config::artifacts::hostname;
 use crate::models::User;
 
+/// Stops console pages from being framed, which protects the approval page from
+/// clickjacking by artifacts served from a sibling subdomain.
+#[middleware]
+pub async fn security_headers(request: Request, next: Next) -> Response {
+    next.run(request)
+        .await
+        .with_header(
+            "content-security-policy",
+            "frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+        )
+        .with_header("x-frame-options", "DENY")
+        .with_header("referrer-policy", "no-referrer")
+        .with_header("x-content-type-options", "nosniff")
+        .with_header("cross-origin-opener-policy", "same-origin")
+}
+
 #[middleware]
 pub async fn share_user(request: Request, next: Next) -> laravel::Result<Response> {
     let user: Option<User> = request.user().await?;
