@@ -1,0 +1,25 @@
+# Version control and agent metadata
+.git
+.github
+.agents
+.idea
+.vscode
+
+# Build output and dependencies
+target
+node_modules
+public/build
+storage
+
+# Local configuration and databases
+.env
+.env.*
+*.sqlite
+*.sqlite3
+.cargo
+
+# Documentation and tooling
+docs
+CLAUDE.md
+AGENTS.md
+README.md
