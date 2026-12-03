@@ -118,6 +118,7 @@ served at `/artifoster-login.py`.
 | `mise run dev` | Run the server, queue worker and Vite together |
 | `mise run migrate` | Apply pending migrations |
 | `mise run build` | Build frontend assets and a release binary |
+| `mise run docker-build` | Build the production container image |
 | `mise run test` | Run the Rust test suite |
 | `mise run lint` | Check Rust formatting, Clippy and the frontend |
 | `mise run check` | Run everything CI runs |
