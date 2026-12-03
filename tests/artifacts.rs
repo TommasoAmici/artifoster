@@ -102,15 +102,51 @@ async fn publishing_again_keeps_the_previous_version_available(app: Application)
         .await
         .assert_ok()
         .assert_see("first")
-        .assert_header("cache-control", "public, max-age=31536000, immutable");
+        .assert_header("cache-control", "private, no-store");
 
-    app.get(&second).await.assert_ok().assert_see("second");
-    app.get(artifact.public_path()).await.assert_ok().assert_see("second");
+    app.get(&second)
+        .await
+        .assert_ok()
+        .assert_see("second")
+        .assert_header("cache-control", "private, no-store");
+    app.get(artifact.public_path())
+        .await
+        .assert_ok()
+        .assert_see("second")
+        .assert_header("cache-control", "public, max-age=0, must-revalidate");
     app.get(artifact.version_path(3)).await.assert_not_found();
 
     app.assert_database_count("artifacts", 1).await;
     app.assert_database_count("artifact_versions", 2).await;
     app.assert_database_count("artifact_files", 4).await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn public_versioned_responses_stay_immutable(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let token = agent_token(&user).await?;
+
+    let mut payload = page("first");
+    payload["visibility"] = json!("public");
+
+    app.put("/api/artifacts/public-site")
+        .token(&token)
+        .json(payload)
+        .await
+        .assert_created();
+
+    let artifact = published(&user, "public-site").await?;
+
+    app.get(artifact.version_path(1))
+        .await
+        .assert_ok()
+        .assert_header("cache-control", "public, max-age=31536000, immutable");
+    app.get(artifact.public_path())
+        .await
+        .assert_ok()
+        .assert_header("cache-control", "public, max-age=0, must-revalidate");
 
     Ok(())
 }

@@ -316,6 +316,8 @@ fn render(artifact: &Artifact, file: ArtifactFile, versioned: bool) -> Response 
 
     response = if artifact.visibility == Visibility::Private {
         response.with_header("cache-control", "private, no-store")
+    } else if versioned && artifact.visibility == Visibility::Unlisted {
+        response.with_header("cache-control", "private, no-store")
     } else if versioned {
         response.with_header("cache-control", "public, max-age=31536000, immutable")
     } else if file.content_type.starts_with("text/html") {
