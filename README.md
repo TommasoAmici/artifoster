@@ -72,6 +72,8 @@ Local development already uses two origins (`localhost` and `127.0.0.1`).
 
 Artifacts are stored in the database as files, up to 5 MB and 200 files each. A
 `PUT /api/artifacts/{slug}` creates the artifact or publishes a new version.
+Slugs are unique per account; the public URL combines an opaque sqid with the
+slug, such as `/a/UkLZ8a/inches-to-cm/`.
 
 ## Agent login
 

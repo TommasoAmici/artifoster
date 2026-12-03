@@ -24,8 +24,8 @@ pub struct EditArtifact {
     visibility: Visibility,
 }
 
-pub async fn show(Authenticated(user): Authenticated<User>, artifact: Artifact) -> laravel::Result<View> {
-    authorize_owner(&user, &artifact)?;
+pub async fn show(Authenticated(user): Authenticated<User>, Params(slug): Params<String>) -> laravel::Result<View> {
+    let artifact = find_owned(&user, &slug).await?;
 
     let files = ArtifactFile::query()
         .filter(ArtifactFile::artifact_id.eq(artifact.id))
@@ -53,38 +53,41 @@ pub async fn show(Authenticated(user): Authenticated<User>, artifact: Artifact) 
 
 pub async fn update(
     Authenticated(user): Authenticated<User>,
-    mut artifact: Artifact,
+    Params(slug): Params<String>,
     Valid(input): Valid<EditArtifact>,
 ) -> laravel::Result<Redirect> {
-    authorize_owner(&user, &artifact)?;
+    let mut artifact = find_owned(&user, &slug).await?;
 
     update!(artifact { ..input }).await?;
 
-    Ok(redirect!(show, &artifact).with("status", "Artifact updated."))
+    Ok(Redirect::to(artifact.console_path()).with("status", "Artifact updated."))
 }
 
-pub async fn destroy(Authenticated(user): Authenticated<User>, artifact: Artifact) -> laravel::Result<Redirect> {
-    authorize_owner(&user, &artifact)?;
+pub async fn destroy(
+    Authenticated(user): Authenticated<User>,
+    Params(slug): Params<String>,
+) -> laravel::Result<Redirect> {
+    let artifact = find_owned(&user, &slug).await?;
 
     artifact.delete().await?;
 
     Ok(redirect!(dashboard::show).with("status", "Artifact deleted."))
 }
 
-pub async fn open(Authenticated(user): Authenticated<User>, artifact: Artifact) -> laravel::Result<Redirect> {
-    authorize_owner(&user, &artifact)?;
+pub async fn open(Authenticated(user): Authenticated<User>, Params(slug): Params<String>) -> laravel::Result<Redirect> {
+    let artifact = find_owned(&user, &slug).await?;
 
     if artifact.is_private() {
-        return Ok(Redirect::to(&grant_url(&artifact.slug)?));
+        return Ok(Redirect::to(&grant_url(&artifact.sqid())?));
     }
 
     Ok(Redirect::to(artifact.share_url()))
 }
 
-fn authorize_owner(user: &User, artifact: &Artifact) -> laravel::Result<()> {
-    if artifact.user_id != user.id {
+async fn find_owned(user: &User, slug: &str) -> laravel::Result<Artifact> {
+    let Some(artifact) = Artifact::first_where(Artifact::user_id.eq(user.id) & Artifact::slug.eq(slug)).await? else {
         laravel::abort!(404);
-    }
+    };
 
-    Ok(())
+    Ok(artifact)
 }

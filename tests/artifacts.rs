@@ -16,6 +16,14 @@ async fn agent_token(user: &User) -> laravel::Result<String> {
     Ok(token)
 }
 
+async fn published(user: &User, slug: &str) -> laravel::Result<Artifact> {
+    let Some(artifact) = Artifact::first_where(Artifact::user_id.eq(user.id) & Artifact::slug.eq(slug)).await? else {
+        panic!("expected {slug} to be published");
+    };
+
+    Ok(artifact)
+}
+
 fn page(body: &str) -> serde_json::Value {
     json!({
         "title": "Inches to centimeters",
@@ -40,16 +48,21 @@ async fn agents_can_publish_and_serve_an_artifact(app: Application) -> laravel::
         .await
         .assert_created()
         .assert_json_path("slug", "inches-to-cm")
-        .assert_json_path("url", "http://localhost:8000/a/inches-to-cm/")
+        .assert_json_path_where("sqid", |sqid: String| !sqid.is_empty())
+        .assert_json_path_where("url", |url: String| {
+            url.contains("/a/") && url.ends_with("/inches-to-cm/")
+        })
         .assert_json_path("version", 1);
 
-    app.get("/a/inches-to-cm/")
+    let artifact = published(&user, "inches-to-cm").await?;
+
+    app.get(artifact.public_path())
         .await
         .assert_ok()
         .assert_see("2.54 cm")
         .assert_header("content-type", "text/html; charset=utf-8");
 
-    app.get("/a/inches-to-cm/app.css")
+    app.get(format!("{}app.css", artifact.public_path()))
         .await
         .assert_ok()
         .assert_header("content-type", "text/css; charset=utf-8");
@@ -78,7 +91,9 @@ async fn publishing_twice_updates_the_artifact_in_place(app: Application) -> lar
         .assert_ok()
         .assert_json_path("version", 2);
 
-    app.get("/a/inches-to-cm/").await.assert_ok().assert_see("second");
+    let artifact = published(&user, "inches-to-cm").await?;
+
+    app.get(artifact.public_path()).await.assert_ok().assert_see("second");
 
     app.assert_database_count("artifacts", 1).await;
     app.assert_database_count("artifact_files", 2).await;
@@ -95,28 +110,39 @@ async fn publishing_requires_an_agent_token(app: Application) {
 }
 
 #[laravel::test]
-async fn agents_cannot_overwrite_someone_elses_artifact(app: Application) -> laravel::Result<()> {
+async fn users_can_publish_artifacts_with_the_same_slug(app: Application) -> laravel::Result<()> {
     let owner = User::factory().create().await?;
     let other = User::factory().create().await?;
-    let token = agent_token(&other).await?;
+    let owner_token = agent_token(&owner).await?;
+    let other_token = agent_token(&other).await?;
 
-    create!(Artifact {
-        slug: "taken",
-        title: "Taken",
-        visibility: app::models::Visibility::Unlisted,
-        entry_point: "index.html",
-        version: 1,
-        user: &owner,
-    })
-    .await?;
-
-    app.put("/api/artifacts/taken")
-        .token(&token)
-        .json(page("stolen"))
+    app.put("/api/artifacts/shared")
+        .token(&owner_token)
+        .json(page("owner"))
         .await
-        .assert_not_found();
+        .assert_created();
 
-    app.get("/a/taken/").await.assert_not_found();
+    app.put("/api/artifacts/shared")
+        .token(&other_token)
+        .json(page("other"))
+        .await
+        .assert_created();
+
+    let owner_artifact = published(&owner, "shared").await?;
+    let other_artifact = published(&other, "shared").await?;
+
+    assert_ne!(owner_artifact.sqid(), other_artifact.sqid());
+
+    app.get(owner_artifact.public_path())
+        .await
+        .assert_ok()
+        .assert_see("owner");
+    app.get(other_artifact.public_path())
+        .await
+        .assert_ok()
+        .assert_see("other");
+
+    app.assert_database_count("artifacts", 2).await;
 
     Ok(())
 }
@@ -135,18 +161,22 @@ async fn private_artifacts_require_a_grant(app: Application) -> laravel::Result<
         .await
         .assert_created();
 
-    app.get("/a/secret/").await.assert_not_found();
+    let artifact = published(&user, "secret").await?;
+    let path = artifact.public_path();
 
-    let url = app.scope(async || grant_url("secret")).await?;
+    app.get(&path).await.assert_not_found();
+
+    let sqid = artifact.sqid();
+    let url = app.scope(async || grant_url(&sqid)).await?;
     let grant_path = url
         .strip_prefix("http://localhost:8000")
         .expect("the grant URL uses the configured artifacts origin");
 
     let granted = app.get(grant_path).await;
-    granted.assert_redirect_to("/a/secret/");
+    granted.assert_redirect_to(&path);
     let cookie = granted.cookie("af_access").expect("the grant sets an access cookie");
 
-    app.get("/a/secret/")
+    app.get(&path)
         .cookie("af_access", &cookie)
         .await
         .assert_ok()
@@ -166,7 +196,9 @@ async fn unlisted_artifacts_are_not_indexed(app: Application) -> laravel::Result
         .await
         .assert_created();
 
-    app.get("/a/quiet/")
+    let artifact = published(&user, "quiet").await?;
+
+    app.get(artifact.public_path())
         .await
         .assert_ok()
         .assert_header("x-robots-tag", "noindex");
@@ -184,6 +216,9 @@ async fn an_agent_can_list_and_delete_its_artifacts(app: Application) -> laravel
         .json(page("one"))
         .await
         .assert_created();
+
+    let artifact = published(&user, "one").await?;
+    let path = artifact.public_path();
 
     app.get("/api/artifacts")
         .token(&token)
@@ -203,7 +238,7 @@ async fn an_agent_can_list_and_delete_its_artifacts(app: Application) -> laravel
 
     app.delete("/api/artifacts/one").token(&token).await.assert_no_content();
 
-    app.get("/a/one/").await.assert_not_found();
+    app.get(&path).await.assert_not_found();
 
     Ok(())
 }
@@ -226,12 +261,44 @@ async fn directory_indexes_and_client_side_routes_resolve(app: Application) -> l
         .await
         .assert_created();
 
-    app.get("/a/site/docs").await.assert_ok().assert_see("docs");
-    app.get("/a/site/some/client/route")
+    let artifact = published(&user, "site").await?;
+    let path = artifact.public_path();
+
+    app.get(format!("{path}docs")).await.assert_ok().assert_see("docs");
+    app.get(format!("{path}some/client/route"))
         .await
         .assert_ok()
         .assert_see("home");
-    app.get("/a/site/app.js").await.assert_ok().assert_see("console.log");
+    app.get(format!("{path}app.js"))
+        .await
+        .assert_ok()
+        .assert_see("console.log");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn public_urls_canonicalize_the_slug_and_trailing_slash(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let token = agent_token(&user).await?;
+
+    app.put("/api/artifacts/site")
+        .token(&token)
+        .json(page("home"))
+        .await
+        .assert_created();
+
+    let artifact = published(&user, "site").await?;
+    let path = artifact.public_path();
+    let sqid = artifact.sqid();
+
+    app.get(format!("/a/{sqid}/another-slug/"))
+        .await
+        .assert_redirect_to(&path);
+    app.get(format!("/a/{sqid}/")).await.assert_redirect_to(&path);
+    app.get(format!("/a/{sqid}/site")).await.assert_redirect_to(&path);
+
+    app.get("/a/a/whatever/").await.assert_not_found();
 
     Ok(())
 }

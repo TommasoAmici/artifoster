@@ -5,8 +5,9 @@ use crate::http::middleware::require_artifacts_origin;
 
 pub fn routes(route: &mut Router) {
     route.middleware(require_artifacts_origin).group(|route| {
-        route.get("/_grant/{slug}", artifact_serving::grant);
-        route.get("/a/{slug}", artifact_serving::entry);
-        route.get("/a/{slug}/{*path}", artifact_serving::file);
+        route.get("/_grant/{sqid}", artifact_serving::grant);
+        route.get("/a/{sqid}", artifact_serving::root);
+        route.get("/a/{sqid}/{slug}", artifact_serving::entry);
+        route.get("/a/{sqid}/{slug}/{*path}", artifact_serving::file);
     });
 }

@@ -1,4 +1,35 @@
+use std::sync::OnceLock;
+
 use laravel::prelude::Dates;
+use sqids::Sqids;
+
+const SQIDS_ALPHABET: &str = "To2QeszH7ACUil0hBKFDfL1k8O9NVGn3mqXjgutPSRMcr6WyvxaZEYp5Idbw4J";
+const SQIDS_MIN_LENGTH: u8 = 6;
+
+fn sqids() -> &'static Sqids {
+    static SQIDS: OnceLock<Sqids> = OnceLock::new();
+
+    SQIDS.get_or_init(|| {
+        Sqids::builder()
+            .alphabet(SQIDS_ALPHABET.chars().collect())
+            .min_length(SQIDS_MIN_LENGTH)
+            .build()
+            .expect("the artifact sqid alphabet is valid")
+    })
+}
+
+pub fn encode_sqid(id: u64) -> String {
+    sqids().encode(&[id]).expect("a single number always has a sqid")
+}
+
+pub fn decode_sqid(raw: &str) -> Option<u64> {
+    let ids = sqids().decode(raw);
+
+    match ids.as_slice() {
+        [id] if *id > 0 && sqids().encode(&ids).ok().as_deref() == Some(raw) => Some(*id),
+        _ => None,
+    }
+}
 
 /// Normalizes a file path inside an artifact, rejecting anything that could
 /// escape the artifact's directory or confuse the browser.
@@ -55,33 +86,33 @@ pub fn slug_from_title(title: &str) -> String {
     }
 }
 
-pub fn grant_url(slug: &str) -> laravel::Result<String> {
+pub fn grant_url(sqid: &str) -> laravel::Result<String> {
     use laravel::time::ToSpan;
     use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 
     let expires = laravel::now().plus(15.minutes()).timestamp().as_second();
-    let value = laravel::crypt::encrypt_string(&format!("{slug}:{expires}"))?;
+    let value = laravel::crypt::encrypt_string(&format!("{sqid}:{expires}"))?;
     let encoded = utf8_percent_encode(&value, NON_ALPHANUMERIC);
     let config = laravel::config();
     let artifacts = config.section::<crate::config::Artifacts>();
 
-    Ok(format!("{}/_grant/{slug}?grant={encoded}", artifacts.origin()))
+    Ok(format!("{}/_grant/{sqid}?grant={encoded}", artifacts.origin()))
 }
 
-pub fn access_cookie_value(slug: &str) -> laravel::Result<String> {
+pub fn access_cookie_value(sqid: &str) -> laravel::Result<String> {
     use laravel::time::ToSpan;
 
     let expires = laravel::now().plus(12.hours()).timestamp().as_second();
 
-    laravel::crypt::encrypt_string(&format!("{slug}:{expires}"))
+    laravel::crypt::encrypt_string(&format!("{sqid}:{expires}"))
 }
 
-pub fn grant_is_valid(slug: &str, grant: &str) -> bool {
+pub fn grant_is_valid(sqid: &str, grant: &str) -> bool {
     let Ok(value) = laravel::crypt::decrypt_string(grant) else {
         return false;
     };
 
-    let Some((granted_slug, expires)) = value.split_once(':') else {
+    let Some((granted_sqid, expires)) = value.split_once(':') else {
         return false;
     };
 
@@ -89,11 +120,11 @@ pub fn grant_is_valid(slug: &str, grant: &str) -> bool {
         return false;
     };
 
-    granted_slug == slug && laravel::now().timestamp().as_second() <= expires
+    granted_sqid == sqid && laravel::now().timestamp().as_second() <= expires
 }
 
-pub fn access_cookie_is_valid(slug: &str, value: &str) -> bool {
-    grant_is_valid(slug, value)
+pub fn access_cookie_is_valid(sqid: &str, value: &str) -> bool {
+    grant_is_valid(sqid, value)
 }
 
 pub fn content_type_for(path: &str) -> String {

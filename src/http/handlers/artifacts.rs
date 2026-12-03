@@ -50,9 +50,11 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
     })))
 }
 
-pub async fn show(Authenticated(user): Authenticated<User>, artifact: Artifact) -> laravel::Result<Json<Value>> {
-    authorize_owner(&user, &artifact)?;
-
+pub async fn show(
+    Authenticated(user): Authenticated<User>,
+    Params(slug): Params<String>,
+) -> laravel::Result<Json<Value>> {
+    let artifact = find_owned(&user, &slug).await?;
     let files = artifact_files(&artifact).await?;
 
     Ok(Json(artifact_json(&artifact, &files, true)))
@@ -82,8 +84,11 @@ pub async fn update(
     respond(published.artifact, published.created).await
 }
 
-pub async fn destroy(Authenticated(user): Authenticated<User>, artifact: Artifact) -> laravel::Result<NoContent> {
-    authorize_owner(&user, &artifact)?;
+pub async fn destroy(
+    Authenticated(user): Authenticated<User>,
+    Params(slug): Params<String>,
+) -> laravel::Result<NoContent> {
+    let artifact = find_owned(&user, &slug).await?;
 
     artifact.delete().await?;
 
@@ -104,12 +109,12 @@ async fn respond(artifact: Artifact, created: bool) -> laravel::Result<Response>
     Ok(response.with_header("location", location))
 }
 
-fn authorize_owner(user: &User, artifact: &Artifact) -> laravel::Result<()> {
-    if artifact.user_id != user.id {
+async fn find_owned(user: &User, slug: &str) -> laravel::Result<Artifact> {
+    let Some(artifact) = Artifact::first_where(Artifact::user_id.eq(user.id) & Artifact::slug.eq(slug)).await? else {
         laravel::abort!(404);
-    }
+    };
 
-    Ok(())
+    Ok(artifact)
 }
 
 async fn artifact_files(artifact: &Artifact) -> laravel::Result<Vec<ArtifactFile>> {
@@ -123,6 +128,7 @@ async fn artifact_files(artifact: &Artifact) -> laravel::Result<Vec<ArtifactFile
 fn artifact_json(artifact: &Artifact, files: &[ArtifactFile], include_content: bool) -> Value {
     json!({
         "id": artifact.id,
+        "sqid": artifact.sqid(),
         "slug": artifact.slug,
         "title": artifact.title,
         "description": artifact.description,

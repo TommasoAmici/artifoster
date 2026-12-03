@@ -5,7 +5,9 @@ use laravel::time::ToSpan;
 
 use crate::config::Artifacts;
 use crate::models::{Artifact, ArtifactFile, Visibility};
-use crate::support::artifacts::{access_cookie_is_valid, access_cookie_value, grant_is_valid, normalize_path};
+use crate::support::artifacts::{
+    access_cookie_is_valid, access_cookie_value, decode_sqid, grant_is_valid, normalize_path,
+};
 
 const ACCESS_COOKIE: &str = "af_access";
 
@@ -14,46 +16,65 @@ pub struct GrantQuery {
     grant: String,
 }
 
-pub async fn grant(Params(slug): Params<String>, Query(query): Query<GrantQuery>) -> laravel::Result<Redirect> {
-    let Some(artifact) = Artifact::first_where(Artifact::slug.eq(&slug)).await? else {
-        laravel::abort!(404);
-    };
+pub async fn grant(Params(sqid): Params<String>, Query(query): Query<GrantQuery>) -> laravel::Result<Redirect> {
+    let artifact = find(&sqid).await?;
 
-    if !grant_is_valid(&artifact.slug, &query.grant) {
+    if !grant_is_valid(&sqid, &query.grant) {
         laravel::abort!(403);
     }
 
-    let value = access_cookie_value(&artifact.slug)?;
+    let value = access_cookie_value(&sqid)?;
     let config = laravel::config();
     let artifacts = config.section::<Artifacts>();
     let cookie = Cookie::new(ACCESS_COOKIE, value)
-        .path(format!("/a/{}", artifact.slug))
+        .path(format!("/a/{sqid}"))
         .http_only(true)
         .same_site(SameSite::Lax)
         .max_age(12.hours())
         .secure(artifacts.is_secure());
 
-    Ok(Redirect::to(artifact.path()).with_cookie(cookie))
+    Ok(Redirect::to(artifact.public_path()).with_cookie(cookie))
 }
 
-pub async fn entry(Params(slug): Params<String>, request: Request) -> laravel::Result<Response> {
-    if !request.path().ends_with('/') {
-        return Ok(Redirect::to(format!("/a/{slug}/")).into_response());
+pub async fn root(Params(sqid): Params<String>) -> laravel::Result<Redirect> {
+    let artifact = find(&sqid).await?;
+
+    Ok(Redirect::to(artifact.public_path()).permanent())
+}
+
+pub async fn entry(Params((sqid, slug)): Params<(String, String)>, request: Request) -> laravel::Result<Response> {
+    let artifact = find(&sqid).await?;
+
+    if slug != artifact.slug || !request.path().ends_with('/') {
+        return Ok(Redirect::to(artifact.public_path()).permanent().into_response());
     }
 
-    serve(&slug, None, &request).await
+    serve(&artifact, None, &request).await
 }
 
-pub async fn file(Params((slug, path)): Params<(String, String)>, request: Request) -> laravel::Result<Response> {
-    serve(&slug, Some(&path), &request).await
+pub async fn file(
+    Params((sqid, _, path)): Params<(String, String, String)>,
+    request: Request,
+) -> laravel::Result<Response> {
+    let artifact = find(&sqid).await?;
+
+    serve(&artifact, Some(&path), &request).await
 }
 
-async fn serve(slug: &str, requested: Option<&str>, request: &Request) -> laravel::Result<Response> {
-    let Some(artifact) = Artifact::first_where(Artifact::slug.eq(slug)).await? else {
+async fn find(sqid: &str) -> laravel::Result<Artifact> {
+    let Some(id) = decode_sqid(sqid) else {
         laravel::abort!(404);
     };
 
-    if !has_access(&artifact, request) {
+    let Some(artifact) = Artifact::find(id).await? else {
+        laravel::abort!(404);
+    };
+
+    Ok(artifact)
+}
+
+async fn serve(artifact: &Artifact, requested: Option<&str>, request: &Request) -> laravel::Result<Response> {
+    if !has_access(artifact, request) {
         laravel::abort!(404);
     }
 
@@ -65,18 +86,18 @@ async fn serve(slug: &str, requested: Option<&str>, request: &Request) -> larave
         None => artifact.entry_point.clone(),
     };
 
-    let Some(file) = find_file(&artifact, &path).await? else {
+    let Some(file) = find_file(artifact, &path).await? else {
         // Extension-less paths fall back to the entry point so small client-side routers work.
         if !path.contains('.')
-            && let Some(entry) = find_file(&artifact, &artifact.entry_point).await?
+            && let Some(entry) = find_file(artifact, &artifact.entry_point).await?
         {
-            return Ok(render(&artifact, entry));
+            return Ok(render(artifact, entry));
         }
 
         laravel::abort!(404);
     };
 
-    Ok(render(&artifact, file))
+    Ok(render(artifact, file))
 }
 
 async fn find_file(artifact: &Artifact, path: &str) -> laravel::Result<Option<ArtifactFile>> {
@@ -104,7 +125,7 @@ fn has_access(artifact: &Artifact, request: &Request) -> bool {
     if artifact.visibility == Visibility::Private {
         return request
             .cookie(ACCESS_COOKIE)
-            .is_some_and(|value| access_cookie_is_valid(&artifact.slug, &value));
+            .is_some_and(|value| access_cookie_is_valid(&artifact.sqid(), &value));
     }
 
     true

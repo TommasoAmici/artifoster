@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::Artifacts;
 use crate::models::{ArtifactFile, User};
+use crate::support::artifacts::encode_sqid;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -40,7 +41,7 @@ impl Visibility {
     }
 }
 
-#[model(route_key = "slug")]
+#[model]
 pub struct Artifact {
     pub id: u64,
     pub user_id: u64,
@@ -60,15 +61,23 @@ pub struct Artifact {
 }
 
 impl Artifact {
+    pub fn sqid(&self) -> String {
+        encode_sqid(self.id)
+    }
+
     pub fn share_url(&self) -> String {
         let config = laravel::config();
         let artifacts = config.section::<Artifacts>();
 
-        format!("{}/a/{}/", artifacts.origin(), self.slug)
+        format!("{}{}", artifacts.origin(), self.public_path())
     }
 
-    pub fn path(&self) -> String {
-        format!("/a/{}/", self.slug)
+    pub fn public_path(&self) -> String {
+        format!("/a/{}/{}/", self.sqid(), self.slug)
+    }
+
+    pub fn console_path(&self) -> String {
+        format!("/artifacts/{}", self.slug)
     }
 
     pub fn is_private(&self) -> bool {

@@ -43,26 +43,20 @@ pub async fn publish(
     };
 
     let existing = match requested_slug {
-        Some(slug) => Artifact::first_where(Artifact::slug.eq(slug)).await?,
+        Some(slug) => Artifact::first_where(Artifact::user_id.eq(user.id) & Artifact::slug.eq(slug)).await?,
         None => None,
     };
-
-    if let Some(artifact) = &existing
-        && artifact.user_id != user.id
-    {
-        laravel::abort!(404);
-    }
 
     let created = existing.is_none();
     let slug = match (requested_slug, &existing) {
         (Some(slug), _) => slug.to_owned(),
-        (None, _) => next_available_slug(input.title.as_deref().unwrap_or("Artifact")).await?,
+        (None, _) => next_available_slug(user.id, input.title.as_deref().unwrap_or("Artifact")).await?,
     };
 
     if !created && matches!(mode, PublishMode::Create) {
         laravel::abort!(
             409,
-            "An artifact with that slug already exists. Use PUT to publish a new version."
+            "You already have an artifact with that slug. Use PUT to publish a new version."
         );
     }
 
@@ -166,7 +160,7 @@ pub async fn publish(
     Ok(Published { artifact, created })
 }
 
-async fn next_available_slug(title: &str) -> laravel::Result<String> {
+async fn next_available_slug(user_id: u64, title: &str) -> laravel::Result<String> {
     let base = slug_from_title(title);
 
     for attempt in 1..=100 {
@@ -176,10 +170,22 @@ async fn next_available_slug(title: &str) -> laravel::Result<String> {
             format!("{base}-{attempt}")
         };
 
-        if Artifact::first_where(Artifact::slug.eq(&slug)).await?.is_none() {
+        if Artifact::first_where(Artifact::user_id.eq(user_id) & Artifact::slug.eq(&slug))
+            .await?
+            .is_none()
+        {
             return Ok(slug);
         }
     }
 
-    Ok(format!("{base}-{}", laravel::str::random(6).to_lowercase()))
+    loop {
+        let slug = format!("{base}-{}", laravel::str::random(6).to_lowercase());
+
+        if Artifact::first_where(Artifact::user_id.eq(user_id) & Artifact::slug.eq(&slug))
+            .await?
+            .is_none()
+        {
+            return Ok(slug);
+        }
+    }
 }

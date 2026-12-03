@@ -92,8 +92,10 @@ logs or commit it. If the code expires, start a new login.
 
 ## Publish or update an artifact
 
-`PUT` creates the artifact if the slug is free and publishes a new version if it
-already belongs to this user. It is safe to use the same call again after edits.
+`PUT` creates the artifact if your account has no artifact with that slug and
+publishes a new version if it does. Slugs are only unique within one account, so
+other people can publish the same slug under their own URL. It is safe to use the
+same call again after edits.
 
 ```http
 PUT %BASE_URL%/api/artifacts/inches-to-cm
