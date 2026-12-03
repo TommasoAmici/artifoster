@@ -77,14 +77,16 @@ same-host setup would let any published artifact read the console session.
 Artifacts are stored in the database as files, up to 5 MB and 200 files each. A
 `PUT /api/artifacts/{slug}` creates the artifact or publishes a new version when
 the request includes `files`. Slugs are unique per account; the public URL
-combines an opaque sqid with the slug, such as `/a/UkLZ8a/inches-to-cm/`.
+combines a random public id with the slug, such as
+`/a/7Kd2qLm4xR8vN1cP/inches-to-cm/`.
 
 The main URL always serves the latest version. Every previous version stays
-available at `/a/{sqid}/{slug}/v/{version}/`, including its own entry point and
-files, so an old link never changes underneath the person using it. Versioned
-URLs are immutable and cached indefinitely; the main URL asks the browser to
-revalidate. Updates that only change a title, description or visibility do not
-create a new version.
+available at `/a/{public_id}/{slug}/v/{version}/`, including its own entry point
+and files, so an old link never changes underneath the person using it. Public
+versioned URLs are immutable and cached for a year; unlisted and private versions
+are sent with `no-store`. The main URL asks the browser to revalidate. Updates
+that only change a title, description or visibility do not create a new version.
+Older `/a/{sqid}` links from before public ids are not valid.
 
 ## Sharing private artifacts
 
@@ -95,9 +97,11 @@ grants anyone holding it access without an account. Choose a 24-hour, 7-day,
 
 Share links are stored hashed for lookup, with the link itself encrypted so it
 can be copied again later, and they are bound to the artifact origin. Opening
-one sets a signed access cookie for that artifact; revoking the link invalidates
-the cookie on the next request. Share links survive new versions, and changing an
-artifact's visibility does not silently create one.
+one redirects to a `/_p/{token}/{slug}/` capability URL. The server re-checks the
+share on every request, so revoking the link returns 404 on the next request.
+No ambient cookie is used, so one artifact cannot read another artifact's private
+content. Share links survive new versions, and changing an artifact's visibility
+does not silently create one.
 
 ## Agent login
 
