@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::Artifacts;
 use crate::models::{ArtifactVersion, User};
-use crate::support::artifacts::encode_sqid;
+use crate::support::artifacts::{encode_sqid, generate_public_id};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -45,6 +45,7 @@ impl Visibility {
 pub struct Artifact {
     pub id: u64,
     pub user_id: u64,
+    pub public_id: String,
     pub slug: String,
     pub title: String,
     pub description: Option<String>,
@@ -115,6 +116,7 @@ pub struct ArtifactFactory;
 impl ArtifactFactory {
     fn definition(fake: &mut Faker) -> impl IntoCreate<Artifact> {
         create!(Artifact {
+            public_id: generate_public_id(),
             slug: fake.slug(),
             title: fake.sentence(),
             description: fake.paragraph(),

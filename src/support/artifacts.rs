@@ -19,6 +19,11 @@ fn sqids() -> &'static Sqids {
     })
 }
 
+/// A random identifier that cannot be derived from the artifact's sequential id.
+pub fn generate_public_id() -> String {
+    laravel::str::random(22)
+}
+
 pub fn encode_sqid(id: u64) -> String {
     sqids().encode(&[id]).expect("a single number always has a sqid")
 }

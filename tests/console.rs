@@ -1,4 +1,5 @@
 use app::models::{Artifact, ArtifactVersion, User, Visibility};
+use app::support::artifacts::generate_public_id;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
@@ -13,6 +14,7 @@ async fn the_dashboard_lists_only_your_artifacts(app: Application) -> laravel::R
     let other = User::factory().create().await?;
 
     create!(Artifact {
+        public_id: generate_public_id(),
         slug: "mine",
         title: "My converter",
         visibility: Visibility::Unlisted,
@@ -23,6 +25,7 @@ async fn the_dashboard_lists_only_your_artifacts(app: Application) -> laravel::R
     .await?;
 
     create!(Artifact {
+        public_id: generate_public_id(),
         slug: "theirs",
         title: "Someone else's thing",
         visibility: Visibility::Unlisted,
@@ -47,6 +50,7 @@ async fn the_artifact_page_can_change_visibility(app: Application) -> laravel::R
     let user = User::factory().create().await?;
 
     let artifact = create!(Artifact {
+        public_id: generate_public_id(),
         slug: "convert",
         title: "Converter",
         description: "Before",
@@ -87,6 +91,7 @@ async fn the_artifact_page_lists_version_history(app: Application) -> laravel::R
     let user = User::factory().create().await?;
 
     let artifact = create!(Artifact {
+        public_id: generate_public_id(),
         slug: "convert",
         title: "Converter",
         visibility: Visibility::Unlisted,
@@ -134,6 +139,7 @@ async fn another_user_cannot_manage_your_artifact(app: Application) -> laravel::
     let other = User::factory().create().await?;
 
     create!(Artifact {
+        public_id: generate_public_id(),
         slug: "mine",
         title: "Mine",
         visibility: Visibility::Unlisted,

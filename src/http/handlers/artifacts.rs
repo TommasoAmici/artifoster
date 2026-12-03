@@ -158,6 +158,7 @@ fn version_json(artifact: &Artifact, version: &ArtifactVersion) -> Value {
 fn artifact_json(artifact: &Artifact, files: &[ArtifactFile], include_content: bool) -> Value {
     json!({
         "id": artifact.id,
+        "public_id": artifact.public_id,
         "sqid": artifact.sqid(),
         "slug": artifact.slug,
         "title": artifact.title,

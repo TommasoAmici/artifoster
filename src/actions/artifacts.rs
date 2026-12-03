@@ -4,7 +4,7 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 
 use crate::models::{Artifact, ArtifactFile, ArtifactVersion, User, Visibility};
-use crate::support::artifacts::slug_from_title;
+use crate::support::artifacts::{generate_public_id, slug_from_title};
 
 pub struct PublishFile {
     pub path: String,
@@ -156,6 +156,7 @@ pub async fn publish(
         }
         None => {
             let artifact = create!(Artifact {
+                public_id: generate_public_id(),
                 slug: &slug,
                 title,
                 description,

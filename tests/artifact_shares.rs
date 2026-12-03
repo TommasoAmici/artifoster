@@ -1,10 +1,12 @@
 use app::models::{Artifact, ArtifactFile, ArtifactShare, ArtifactVersion, User, Visibility};
+use app::support::artifacts::generate_public_id;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
 
 async fn private_artifact(user: &User, slug: &str) -> laravel::Result<Artifact> {
     let artifact = create!(Artifact {
+        public_id: generate_public_id(),
         slug,
         title: "Private demo",
         visibility: Visibility::Private,

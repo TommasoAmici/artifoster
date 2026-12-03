@@ -48,6 +48,7 @@ async fn agents_can_publish_and_serve_an_artifact(app: Application) -> laravel::
         .await
         .assert_created()
         .assert_json_path("slug", "inches-to-cm")
+        .assert_json_path_where("public_id", |public_id: String| public_id.len() == 22)
         .assert_json_path_where("sqid", |sqid: String| !sqid.is_empty())
         .assert_json_path_where("url", |url: String| {
             url.contains("/a/") && url.ends_with("/inches-to-cm/")
