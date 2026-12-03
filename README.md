@@ -149,11 +149,13 @@ docker run --detach --name artifoster --publish 8000:8000 \
 ```
 
 Put `APP_KEY`, `APP_URL`, and `ARTIFACTS_URL` in `.env.production` rather than on
-the command line: `docker inspect` and shell history expose `--env` values.
-Generate `APP_KEY` once and reuse it; a new key makes existing encrypted data
-unreadable. `APP_URL` and `ARTIFACTS_URL` must use different hosts in production,
-and passkeys require HTTPS. If you start the file from `.env.example`, change
-`APP_ENV` to `production`, set `APP_DEBUG=false`, and replace the local URLs.
+the command line so they stay out of shell history and the process list. Docker
+still records the container environment in `docker inspect`; use Docker secrets or
+restrict access to the Docker socket if that matters. Generate `APP_KEY` once and
+reuse it; a new key makes existing encrypted data unreadable. `APP_URL` and
+`ARTIFACTS_URL` must use different hosts in production, and passkeys require
+HTTPS. If you start the file from `.env.example`, change `APP_ENV` to
+`production`, set `APP_DEBUG=false`, and replace the local URLs.
 
 The image sets `APP_ENV=production`, `APP_DEBUG=false`, `SESSION_DRIVER=database`,
 and the SQLite defaults. Database sessions matter: the passkey login state can
@@ -165,7 +167,9 @@ unless the proxy overwrites `X-Forwarded-For` itself.
 
 The entrypoint applies pending migrations (`migrate --force`) before serving.
 When several replicas share a database, set `RUN_MIGRATIONS=false` and run
-migrations once per deploy instead:
+migrations once per deploy instead. Run that migration before switching an
+existing deployment to the database session driver: the `sessions` table must
+exist, and existing cookie sessions are invalidated by the switch.
 
 ```sh
 docker run --rm --env-file .env.production --volume artifoster-storage:/app/storage \
