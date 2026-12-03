@@ -3,9 +3,9 @@
 A self-hosted alternative to Claude artifacts: save, render and share small
 self-contained web documents.
 
-Built with [Laravel Rust](https://laravel.com/rust), Inertia, React and
-TypeScript on a SQLite database. The frontend is Vite Plus; the server is a
-single Axum/Tokio binary.
+Built with [Laravel Rust](https://laravel.com/rust) and server-rendered
+[MiniJinja](https://docs.rs/minijinja) templates on a SQLite database. Tailwind
+and Vite Plus build the stylesheet; the server is a single Axum/Tokio binary.
 
 ## Requirements
 

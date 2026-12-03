@@ -28,7 +28,7 @@ run = ["npm run build", "cargo build --release"]
 
 [tasks.lint]
 description = "Check Rust formatting, Rust lints and the frontend"
-run = ["cargo fmt --check", "cargo clippy --all-targets -- -D warnings", "npm run types:check", "npm run check"]
+run = ["cargo fmt --check", "cargo clippy --all-targets -- -D warnings", "npm run check"]
 
 [tasks.test]
 description = "Run the Rust test suite"

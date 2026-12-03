@@ -9,9 +9,6 @@
 /public/build
 /public/hot
 
-# Vite SSR bundle
-/bootstrap/ssr
-
 # Local SQLite database
 /storage/app/database.sqlite
 

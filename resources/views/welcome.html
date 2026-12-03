@@ -1,0 +1,33 @@
+{% extends "layouts.app" %}
+
+{% block title %}{{ app_name }} — a self-hosted home for artifacts{% endblock %}
+
+{% block body %}
+    <main class="mx-auto flex min-h-screen w-full max-w-4xl flex-col justify-between px-6 py-10 sm:px-10 sm:py-14">
+        <header class="flex items-center justify-between">
+            <span class="font-serif text-xl tracking-tight">{{ app_name }}</span>
+            <a
+                href="https://laravel.com/rust/docs"
+                class="text-xs font-medium uppercase tracking-[0.18em] text-[#706f6c] transition hover:text-[#1b1b18]"
+            >
+                Docs
+            </a>
+        </header>
+
+        <section class="max-w-2xl py-20">
+            <p class="text-xs font-medium uppercase tracking-[0.22em] text-[#706f6c]">Self-hosted</p>
+            <h1 class="mt-8 font-serif text-6xl leading-[0.95] tracking-tight sm:text-8xl">
+                A home for<br>your artifacts.
+            </h1>
+            <p class="mt-8 max-w-lg text-lg leading-relaxed text-[#706f6c]">
+                Save, render and share the small web apps you build with Claude, without sending them to
+                someone else's server.
+            </p>
+        </section>
+
+        <footer class="flex items-center justify-between border-t border-[#1b1b18]/10 pt-6 text-xs text-[#706f6c]">
+            <span>Laravel Rust {{ laravel_version }}</span>
+            <span>SQLite · single binary</span>
+        </footer>
+    </main>
+{% endblock %}

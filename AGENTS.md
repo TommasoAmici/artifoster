@@ -94,9 +94,9 @@ These apply to every change in this repository, including agents.
 
 ## Laravel Rust
 
-This is a full-stack Laravel for Rust application with an Inertia + React +
-TypeScript + Tailwind frontend. The stack-specific guidance below comes from the
-scaffold and applies alongside the rules above.
+This is a full-stack Laravel for Rust application with server-rendered
+MiniJinja templates and Tailwind, built with Vite Plus. The stack-specific
+guidance below comes from the scaffold and applies alongside the rules above.
 
 ### Layout
 
@@ -106,8 +106,9 @@ scaffold and applies alongside the rules above.
 - `src/models/` — Database models, factories and policies.
 - `src/config/` — Configuration structs.
 - `database/migrations/` — Migrations compiled into the binary.
-- `resources/js/pages/` — Inertia React page components.
-- `tests/` — HTTP feature tests and component tests (`#[laravel::test]`).
+- `resources/views/` — MiniJinja templates; page views at the root, shared layouts under `layouts/`.
+- `resources/css/` — Tailwind entry point.
+- `tests/` — HTTP feature tests (`#[laravel::test]`).
 
 ### Commands
 
@@ -116,7 +117,6 @@ scaffold and applies alongside the rules above.
 - Run tests: `cargo test` (filter with a name, e.g. `cargo test artifacts`)
 - Lint Rust: `cargo clippy --all-targets`
 - Format Rust: `cargo fmt`
-- Typecheck frontend: `npm run types:check`
 - Lint/format frontend: `npm run check` / `npm run check:fix`
 - Build frontend assets: `npm run build`
 - Run everything CI runs: `mise run check`
@@ -136,6 +136,12 @@ scaffold and applies alongside the rules above.
   control flow over speculative abstractions. Comment only a non-obvious *why*.
 - Test behavior through the HTTP stack with `#[laravel::test]` and subsystem fakes.
   Do not test framework behavior itself.
+- Render pages with `view("name", data! { .. })` and return a `View`. Keep markup
+  in `resources/views`, use `{% extends "layouts.app" %}` for shared structure, and
+  remember that `{{ .. }}` escapes output; use `|safe` or `with_html` only for
+  trusted HTML.
+- Styles come from `resources/css/app.css` through the `vite(..)` helper; there is
+  no client-side framework or bundler entry point for application code.
 
 ### Skills
 
@@ -147,4 +153,3 @@ Load the relevant skill under `.agents/skills/` for framework work:
 - `auth-and-authorization` — sessions, auth pages, policies, permissions
 - `queues-and-workflows` — jobs, workflows, events, listeners, scheduling
 - `testing-laravel-rust-apps` — feature tests, factories, fakes
-- `inertia-frontend` — Inertia v3 + React + TypeScript pages and Vite Plus

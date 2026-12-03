@@ -1,5 +1,6 @@
-use laravel::inertia::{self, Page, props};
+use laravel::prelude::*;
+use laravel::view::View;
 
-pub async fn show() -> Page {
-    inertia::render("Welcome", props! { laravelVersion => laravel::VERSION })
+pub async fn show() -> View {
+    view("welcome", data! { laravel_version => laravel::VERSION })
 }
