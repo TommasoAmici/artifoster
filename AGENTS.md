@@ -42,6 +42,24 @@ These apply to every change in this repository, including agents.
 - Run tools through mise (`mise exec -- <tool>`) when the shell does not already
   have the shim on `PATH`. Do not fall back to a globally installed copy.
 
+### Tasks live in mise, not make
+
+- Every repeatable workflow — build, test, lint, format, typecheck, dev server,
+  migrations, release — is a task in `mise.toml`'s `[tasks]` table, run with
+  `mise run <name>`.
+- There is no `Makefile`, `justfile`, `Taskfile`, or task-runner dependency.
+  mise already provides dependency resolution, task dependencies, environment
+  and tool setup; a second runner would duplicate it and drift from it.
+- Tasks call the pinned tools directly (`cargo test`, `pytest`, `pnpm build`),
+  not a script that re-implements the tool's CLI. Keep the task body to the
+  invocation plus the few lines that genuinely coordinate it.
+- Name tasks by what a person wants (`test`, `lint`, `check`, `dev`), and give
+  them `description`, `depends`, and `sources`/`outputs` where caching or
+  ordering matters. `mise tasks` must remain an accurate map of the workflow.
+- `check` is the one task that runs everything CI runs. If a workflow matters
+  enough to run by hand, it is a task; if it matters enough to trust, it is in
+  `check`.
+
 ### Scripts are code
 
 - Prefer a short command or a `mise` task over a one-off shell incantation.
@@ -65,7 +83,7 @@ These apply to every change in this repository, including agents.
 
 ## Verification
 
-- Run the narrowest check that can fail while iterating; run the full suite once
+- Run the narrowest check that can fail while iterating; run `mise run check`
   before committing.
 - Do not commit with failing tests, and do not skip a check because it was slow
   last time.
