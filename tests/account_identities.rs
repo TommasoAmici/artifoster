@@ -17,6 +17,16 @@ fn origin() -> Url {
     Url::parse("http://localhost:8000").expect("the test app uses localhost")
 }
 
+/// SoftPasskey does not implement resident credentials. The server still
+/// requires them; downgrade only the test client's copy of the options.
+fn soft_creation(options: &serde_json::Value) -> CreationChallengeResponse {
+    let mut value = options.clone();
+    value["publicKey"]["authenticatorSelection"]["residentKey"] = json!("preferred");
+    value["publicKey"]["authenticatorSelection"]["requireResidentKey"] = json!(false);
+
+    serde_json::from_value(value).expect("the creation options decode")
+}
+
 fn public_key() -> String {
     PublicKey::from_openssh(PUBLIC_KEY)
         .expect("the fixture is a public key")
@@ -41,7 +51,7 @@ async fn a_passkey_and_an_ssh_key_open_the_same_account(app: Application) -> lar
         .post("/webauthn/register/options")
         .json(json!({ "name": "Same Account" }))
         .await;
-    let creation: CreationChallengeResponse = serde_json::from_value(options.json()).unwrap();
+    let creation = soft_creation(&options.json());
     let credential = authenticator
         .do_registration(origin(), creation)
         .expect("the passkey registers");

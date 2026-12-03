@@ -18,10 +18,6 @@ use crate::models::{Passkey, User};
 /// grow a credential list large enough to strain the login ceremony.
 const MAX_PASSKEYS: u64 = 10;
 
-/// Existing credentials were registered before discoverable credentials were
-/// required. Keep a bounded fallback list so those accounts can still sign in.
-const MAX_FALLBACK_PASSKEYS: usize = 200;
-
 #[derive(Deserialize)]
 struct StartRegistration {
     name: String,
@@ -150,40 +146,6 @@ pub async fn login_options(session: Session) -> laravel::Result<Response> {
     // options never enumerate (or load) every passkey in the instance.
     let (options, state) = webauthn
         .start_passkey_authentication(&[])
-        .map_err(|error| laravel::abort_with(StatusCode::BAD_REQUEST, error.to_string()))?;
-
-    session.put("webauthn.authentication", &state);
-
-    Ok(Response::new(Json::<RequestChallengeResponse>(options)))
-}
-
-/// Sign-in for passkeys created before registrations required discoverable
-/// credentials. It is bounded and separately throttled; the default login path
-/// never lists credentials.
-pub async fn login_options_saved(session: Session) -> laravel::Result<Response> {
-    let Some(settings) = WebauthnSettings::load() else {
-        laravel::abort!(500, "WebAuthn is not configured.");
-    };
-    let Some(webauthn) = settings.webauthn() else {
-        laravel::abort!(500, "WebAuthn is not configured.");
-    };
-
-    let rows = Passkey::query().get().await?;
-    let passkeys = rows
-        .iter()
-        .take(MAX_FALLBACK_PASSKEYS)
-        .filter_map(Passkey::webauthn)
-        .collect::<Vec<_>>();
-
-    if passkeys.is_empty() {
-        return Ok(Response::new((
-            StatusCode::NOT_FOUND,
-            Json(json!({ "error": "no_passkeys", "message": "No passkeys are registered yet." })),
-        )));
-    }
-
-    let (options, state) = webauthn
-        .start_passkey_authentication(&passkeys)
         .map_err(|error| laravel::abort_with(StatusCode::BAD_REQUEST, error.to_string()))?;
 
     session.put("webauthn.authentication", &state);
@@ -346,8 +308,7 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, passkey: Passkey)
     Ok(redirect!(crate::http::handlers::account::show).with("status", "Passkey removed."))
 }
 
-/// Ask the authenticator to store a discoverable credential so usernameless
-/// login can find it. Older credentials predate this and use the saved path.
+/// Require a discoverable credential so usernameless login can find it.
 ///
 /// The webauthn-rs builder hardcodes `requireResidentKey(false)`, and its option
 /// type is not re-exported, so adjust the serialized options instead.
@@ -359,8 +320,8 @@ fn require_discoverable(options: CreationChallengeResponse) -> serde_json::Value
         .and_then(|key| key.get_mut("authenticatorSelection"))
         .and_then(serde_json::Value::as_object_mut)
     {
-        selection.insert("residentKey".to_owned(), "preferred".into());
-        selection.insert("requireResidentKey".to_owned(), false.into());
+        selection.insert("residentKey".to_owned(), "required".into());
+        selection.insert("requireResidentKey".to_owned(), true.into());
     }
 
     value
