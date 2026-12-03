@@ -1,6 +1,5 @@
 use laravel::model::{BelongsTo, model};
-use laravel::prelude::Dates;
-use laravel::time::{Timestamp, ToSpan};
+use laravel::time::Timestamp;
 use sha2::{Digest, Sha256};
 
 use crate::models::Artifact;
@@ -11,8 +10,6 @@ pub struct ArtifactShare {
     pub artifact_id: u64,
     #[serde(skip)]
     pub token_hash: String,
-    #[serde(skip)]
-    pub token_encrypted: String,
     pub expires_at: Option<Timestamp>,
     pub last_used_at: Option<Timestamp>,
     pub created_at: Timestamp,
@@ -42,21 +39,5 @@ impl ArtifactShare {
 
     pub fn is_active(&self) -> bool {
         !self.is_expired()
-    }
-
-    pub fn url(&self) -> laravel::Result<String> {
-        let token = laravel::crypt::decrypt_string(&self.token_encrypted)?;
-
-        Ok(crate::support::artifacts::share_url(&token))
-    }
-
-    /// How long a visitor's access cookie may last, never beyond the share itself.
-    pub fn access_expires_at(&self) -> Timestamp {
-        let limit = laravel::now().plus(30.days()).timestamp();
-
-        match self.expires_at {
-            Some(expires) if expires < limit => expires,
-            _ => limit,
-        }
     }
 }

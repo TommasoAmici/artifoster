@@ -1,4 +1,3 @@
-use laravel::crypt;
 use laravel::model::create;
 use laravel::prelude::*;
 use laravel::time::{Timestamp, ToSpan};
@@ -6,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::http::handlers::manage_artifacts;
 use crate::models::{ArtifactShare, User};
+use crate::support::artifacts::share_url;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -41,16 +41,18 @@ pub async fn store(
 ) -> laravel::Result<Redirect> {
     let artifact = manage_artifacts::find_owned(&user, &slug).await?;
     let token = ArtifactShare::generate();
+    let url = share_url(&token);
 
     create!(ArtifactShare {
         artifact_id: artifact.id,
         token_hash: ArtifactShare::hash(&token),
-        token_encrypted: crypt::encrypt_string(&token)?,
         expires_at: input.lifetime.expires_at(),
     })
     .await?;
 
-    Ok(Redirect::to(artifact.console_path()).with("status", "Share link created."))
+    Ok(Redirect::to(artifact.console_path())
+        .with("status", "Share link created. Copy it now; it is not shown again.")
+        .with("share_url", url))
 }
 
 pub async fn destroy(

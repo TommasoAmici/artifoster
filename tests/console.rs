@@ -279,7 +279,6 @@ async fn the_security_prune_command_removes_only_expired_records(app: Applicatio
         create!(ArtifactShare {
             artifact_id: artifact.id,
             token_hash: format!("share-{suffix}"),
-            token_encrypted: "unused".to_owned(),
             expires_at: Some(expires_at),
         })
         .await?;

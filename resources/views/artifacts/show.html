@@ -58,17 +58,22 @@
                     </div>
                 </div>
 
+                {% if share_url %}
+                    <div class="mt-6 rounded-xl border border-[#8a4b2a]/20 bg-[#f4ece4] px-5 py-4">
+                        <p class="text-xs font-medium uppercase tracking-[0.16em] text-[#8a4b2a]">Copy this link now</p>
+                        <code class="mt-2 block break-all text-xs text-[#706f6c]">{{ share_url }}</code>
+                        <p class="mt-2 text-xs leading-relaxed text-[#706f6c]">
+                            This link is shown once. Save it now; it cannot be displayed again.
+                        </p>
+                    </div>
+                {% endif %}
+
                 {% if shares|length > 0 %}
                     <ul class="mt-6 space-y-4">
                         {% for share in shares %}
                             <li class="rounded-xl border border-[#1b1b18]/10 bg-[#faf9f6] p-4">
                                 <div class="flex flex-wrap items-center gap-3">
-                                    {% if share.url %}
-                                        <code class="min-w-0 flex-1 truncate text-xs text-[#706f6c]">{{ share.url }}</code>
-                                        <a href="{{ share.url }}" target="_blank" rel="noopener" class="text-xs font-medium transition hover:text-[#8a4b2a]">Open ↗</a>
-                                    {% else %}
-                                        <p class="min-w-0 flex-1 text-xs text-[#706f6c]">This link can no longer be displayed. Revoke it and create another.</p>
-                                    {% endif %}
+                                    <p class="min-w-0 flex-1 text-xs text-[#706f6c]">Share link {{ share.id }}</p>
                                     <form method="POST" action="/artifacts/{{ artifact.slug }}/shares/{{ share.id }}">
                                         {{ csrf_field() }}
                                         <input type="hidden" name="_method" value="DELETE">

@@ -2,7 +2,7 @@ use app::models::{Artifact, ArtifactFile, ArtifactShare, ArtifactVersion, User, 
 use app::support::artifacts::generate_public_id;
 use laravel::model::create;
 use laravel::testing::prelude::*;
-use laravel::time::ToSpan;
+use laravel::time::{Timestamp, ToSpan};
 
 async fn private_artifact(user: &User, slug: &str) -> laravel::Result<Artifact> {
     let artifact = create!(Artifact {
@@ -38,54 +38,72 @@ async fn private_artifact(user: &User, slug: &str) -> laravel::Result<Artifact> 
     Ok(artifact)
 }
 
-async fn share_path(app: &Application, share: &ArtifactShare) -> laravel::Result<String> {
-    let share = share.clone();
-    let url = app.scope(async move || share.url()).await?;
+async fn store_share(
+    artifact: &Artifact,
+    token: &str,
+    expires_at: Option<Timestamp>,
+) -> laravel::Result<ArtifactShare> {
+    create!(ArtifactShare {
+        artifact_id: artifact.id,
+        token_hash: ArtifactShare::hash(token),
+        expires_at,
+    })
+    .await
+}
 
-    Ok(url
-        .strip_prefix("http://localhost:8000")
-        .expect("the share link uses the configured artifacts origin")
-        .to_owned())
+fn share_path(token: &str) -> String {
+    format!("/_share/{token}")
 }
 
 #[laravel::test]
-async fn owners_can_create_and_use_a_private_share_link(app: Application) -> laravel::Result<()> {
+async fn owners_create_a_share_link_that_is_shown_once(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let artifact = private_artifact(&user, "private-demo").await?;
 
-    app.post("/artifacts/private-demo/shares")
+    let created = app
+        .post("/artifacts/private-demo/shares")
         .acting_as(&user)
         .form([("lifetime", "seven_days")])
-        .await
-        .assert_redirect_to("/artifacts/private-demo");
+        .await;
 
+    created.assert_redirect_to("/artifacts/private-demo");
     app.assert_database_has("artifact_shares", json!({ "artifact_id": artifact.id }))
         .await;
 
-    app.get(artifact.public_path()).await.assert_not_found();
-
-    let share = ArtifactShare::query()
-        .first()
-        .await?
-        .expect("the share link was stored");
-    let path = share_path(&app, &share).await?;
+    app.get("/artifacts/private-demo")
+        .with_cookies_from(&created)
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_see("Copy this link now")
+        .assert_see("/_share/");
 
     app.get("/artifacts/private-demo")
         .acting_as(&user)
         .await
         .assert_ok()
-        .assert_see("Share privately")
-        .assert_see("Create share link")
-        .assert_see("/_share/");
+        .assert_dont_see("Copy this link now");
 
-    let granted = app.get(&path).await;
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_share_token_grants_access_without_a_cookie(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let artifact = private_artifact(&user, "private-demo").await?;
+    let token = "share-token-one";
+    let share = store_share(&artifact, token, None).await?;
+
+    app.get(artifact.public_path()).await.assert_not_found();
+
+    let granted = app.get(share_path(token)).await;
     granted
         .assert_header("cache-control", "no-store")
         .assert_header("referrer-policy", "no-referrer")
         .assert_header_contains("location", "/_p/");
     assert!(granted.cookie("af_access").is_none());
-    let target = granted.header("location").expect("the share redirects").to_owned();
 
+    let target = granted.header("location").expect("the share redirects").to_owned();
     app.get(&target)
         .await
         .assert_ok()
@@ -102,25 +120,14 @@ async fn owners_can_create_and_use_a_private_share_link(app: Application) -> lar
 #[laravel::test]
 async fn expired_share_links_stop_working(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
-    private_artifact(&user, "private-demo").await?;
-
-    app.post("/artifacts/private-demo/shares")
-        .acting_as(&user)
-        .form([("lifetime", "one_day")])
-        .await
-        .assert_redirect_to("/artifacts/private-demo");
-
-    let share = ArtifactShare::query()
-        .first()
-        .await?
-        .expect("the share link was stored");
-    let path = share_path(&app, &share).await?;
+    let artifact = private_artifact(&user, "private-demo").await?;
+    let token = "expired-token";
+    let expires = laravel::now().plus(1.day()).timestamp();
+    store_share(&artifact, token, Some(expires)).await?;
 
     app.travel(2.days());
 
-    app.get(&path).await.assert_not_found();
-
-    let token = path.strip_prefix("/_share/").expect("the share path carries its token");
+    app.get(share_path(token)).await.assert_not_found();
     app.get(format!("/_p/{token}/private-demo/")).await.assert_not_found();
 
     Ok(())
@@ -130,22 +137,11 @@ async fn expired_share_links_stop_working(app: Application) -> laravel::Result<(
 async fn revoking_a_share_link_invalidates_existing_access(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let artifact = private_artifact(&user, "private-demo").await?;
+    let token = "revoked-token";
+    let share = store_share(&artifact, token, None).await?;
 
-    app.post("/artifacts/private-demo/shares")
-        .acting_as(&user)
-        .form([("lifetime", "never")])
-        .await
-        .assert_redirect_to("/artifacts/private-demo");
-
-    let share = ArtifactShare::query()
-        .first()
-        .await?
-        .expect("the share link was stored");
-    let path = share_path(&app, &share).await?;
-
-    let granted = app.get(&path).await;
+    let granted = app.get(share_path(token)).await;
     let target = granted.header("location").expect("the share redirects").to_owned();
-
     app.get(&target).await.assert_ok().assert_see("secret");
 
     app.post(format!("/artifacts/private-demo/shares/{}", share.id))
@@ -156,7 +152,7 @@ async fn revoking_a_share_link_invalidates_existing_access(app: Application) -> 
 
     app.assert_database_count("artifact_shares", 0).await;
 
-    app.get(&path).await.assert_not_found();
+    app.get(share_path(token)).await.assert_not_found();
     app.get(&target).await.assert_not_found();
     app.get(artifact.public_path()).await.assert_not_found();
 
@@ -166,27 +162,15 @@ async fn revoking_a_share_link_invalidates_existing_access(app: Application) -> 
 #[laravel::test]
 async fn share_access_is_bound_to_one_artifact(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
-    private_artifact(&user, "private-demo").await?;
+    let artifact = private_artifact(&user, "private-demo").await?;
     let other = private_artifact(&user, "other-demo").await?;
+    let token = "bound-token";
+    store_share(&artifact, token, None).await?;
 
-    app.post("/artifacts/private-demo/shares")
-        .acting_as(&user)
-        .form([("lifetime", "never")])
-        .await
-        .assert_redirect_to("/artifacts/private-demo");
-
-    let share = ArtifactShare::query()
-        .first()
-        .await?
-        .expect("the share link was stored");
-    let path = share_path(&app, &share).await?;
-
-    let granted = app.get(&path).await;
+    let granted = app.get(share_path(token)).await;
     let target = granted.header("location").expect("the share redirects").to_owned();
-
     app.get(&target).await.assert_ok().assert_see("secret");
 
-    let token = path.strip_prefix("/_share/").expect("the share path carries its token");
     app.get(format!("/_p/{token}/{}/", other.slug)).await.assert_not_found();
     app.get(other.public_path()).await.assert_not_found();
 
