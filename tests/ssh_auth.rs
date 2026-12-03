@@ -192,13 +192,40 @@ async fn a_new_ssh_key_can_create_an_account(app: Application) -> laravel::Resul
 }
 
 #[laravel::test(app = closed_signups)]
-async fn a_new_ssh_key_cannot_create_an_account_when_signups_are_closed(app: Application) {
-    app.post("/api/ssh/challenges")
+async fn the_first_ssh_key_can_create_the_only_account_when_signups_are_closed(
+    app: Application,
+) -> laravel::Result<()> {
+    let started = app
+        .post("/api/ssh/challenges")
         .json(json!({ "name": "First login", "public_key": public_key() }))
+        .await;
+    started.assert_ok();
+
+    let challenge = started.json()["challenge"].as_str().unwrap().to_owned();
+    let signature = sign("artifoster-login@v1", &challenge);
+
+    app.post("/api/ssh/login")
+        .json(json!({ "challenge": challenge, "signature": signature }))
+        .await
+        .assert_ok()
+        .assert_json_path("token_type", "Bearer");
+
+    app.assert_database_count("users", 1).await;
+    app.assert_database_count("ssh_keys", 1).await;
+
+    Ok(())
+}
+
+#[laravel::test(app = closed_signups)]
+async fn a_new_ssh_key_cannot_create_a_second_account_when_signups_are_closed(app: Application) -> laravel::Result<()> {
+    User::factory().create().await?;
+
+    app.post("/api/ssh/challenges")
+        .json(json!({ "name": "Second login", "public_key": public_key() }))
         .await
         .assert_forbidden();
 
-    app.assert_database_count("users", 0).await;
+    Ok(())
 }
 
 #[laravel::test(app = closed_signups)]
