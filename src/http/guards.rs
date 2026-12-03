@@ -21,6 +21,10 @@ impl RequestGuard for AgentTokens {
             return Ok(None);
         };
 
+        if agent.is_expired() {
+            return Ok(None);
+        }
+
         update!(agent {
             last_used_at: laravel::now()
         })

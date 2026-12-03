@@ -1,6 +1,7 @@
 use laravel::db::{self, col, values};
 use laravel::model::create;
 use laravel::prelude::*;
+use laravel::time::ToSpan;
 use laravel::validation::invalid;
 use serde_json::{Value, json};
 
@@ -111,6 +112,7 @@ pub async fn token(Json(input): Json<PollLogin>) -> laravel::Result<Response> {
                 name: &authorization.device_name,
                 token_hash: AgentToken::hash(&plaintext),
                 last_used_at: laravel::now(),
+                expires_at: laravel::now().plus(90.days()).timestamp(),
                 user: &user,
             })
             .await?;

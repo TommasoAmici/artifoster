@@ -1,5 +1,6 @@
 use laravel::model::{BelongsTo, Faker, IntoCreate, create, factory, model};
-use laravel::time::Timestamp;
+use laravel::prelude::Dates;
+use laravel::time::{Timestamp, ToSpan};
 use sha2::{Digest, Sha256};
 
 use crate::models::User;
@@ -12,6 +13,7 @@ pub struct AgentToken {
     #[serde(skip)]
     pub token_hash: String,
     pub last_used_at: Option<Timestamp>,
+    pub expires_at: Timestamp,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
@@ -31,6 +33,10 @@ impl AgentToken {
     pub async fn find_by_plaintext(token: &str) -> laravel::Result<Option<Self>> {
         Self::first_where(Self::token_hash.eq(Self::hash(token))).await
     }
+
+    pub fn is_expired(&self) -> bool {
+        laravel::now().timestamp() >= self.expires_at
+    }
 }
 
 #[factory(AgentToken)]
@@ -41,6 +47,7 @@ impl AgentTokenFactory {
         create!(AgentToken {
             name: "Test agent",
             token_hash: AgentToken::hash(&laravel::str::random(32)),
+            expires_at: laravel::now().plus(90.days()).timestamp(),
             user: User::factory(),
         })
     }
