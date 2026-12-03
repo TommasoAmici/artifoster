@@ -1,0 +1,65 @@
+{% extends "layouts.app" %}
+
+{% block title %}Connect an agent — {{ app_name }}{% endblock %}
+
+{% block body %}
+    <section class="mx-auto w-full max-w-lg px-6 py-20 sm:px-8">
+        <p class="text-xs font-medium uppercase tracking-[0.22em] text-[#706f6c]">Agent login</p>
+
+        {% if device %}
+            <h1 class="mt-5 font-serif text-5xl leading-none tracking-tight">Connect this agent?</h1>
+            <p class="mt-5 text-sm leading-relaxed text-[#706f6c]">
+                <span class="font-medium text-[#1b1b18]">{{ device }}</span> wants to publish artifacts as you.
+                It will be able to create, update and delete your artifacts until you revoke it.
+            </p>
+
+            <div class="mt-7 rounded-xl border border-[#1b1b18]/10 bg-white px-4 py-4">
+                <p class="text-xs uppercase tracking-[0.18em] text-[#706f6c]">Code</p>
+                <p class="mt-2 font-mono text-2xl tracking-[0.18em]">{{ code }}</p>
+            </div>
+
+            <div class="mt-7 flex gap-3">
+                <form method="POST" action="/activate/{{ code }}" class="flex-1">
+                    {{ csrf_field() }}
+                    <input type="hidden" name="decision" value="approve">
+                    <button type="submit" class="w-full rounded-full bg-[#1b1b18] px-5 py-3 text-xs font-medium uppercase tracking-[0.14em] text-[#faf9f6] transition hover:bg-[#33322e]">
+                        Approve
+                    </button>
+                </form>
+                <form method="POST" action="/activate/{{ code }}" class="flex-1">
+                    {{ csrf_field() }}
+                    <input type="hidden" name="decision" value="deny">
+                    <button type="submit" class="w-full rounded-full border border-[#1b1b18]/15 px-5 py-3 text-xs font-medium uppercase tracking-[0.14em] transition hover:border-[#1b1b18]/40">
+                        Deny
+                    </button>
+                </form>
+            </div>
+        {% else %}
+            <h1 class="mt-5 font-serif text-5xl leading-none tracking-tight">Enter your code</h1>
+            <p class="mt-5 text-sm leading-relaxed text-[#706f6c]">
+                Your agent shows a short code while it waits for you to approve its login.
+            </p>
+
+            {% if error_message %}
+                <div class="mt-6 rounded-xl border border-[#1b1b18]/10 bg-white px-4 py-3 text-sm text-[#8a4b2a]">
+                    {{ error_message }}
+                </div>
+            {% endif %}
+
+            <form method="POST" action="/activate" class="mt-7 space-y-4">
+                {{ csrf_field() }}
+                <input
+                    name="code"
+                    value="{{ code|default("") }}"
+                    placeholder="ABCD-EFGH"
+                    autocomplete="one-time-code"
+                    class="w-full rounded-xl border border-[#1b1b18]/15 bg-white px-4 py-4 text-center font-mono text-xl tracking-[0.18em] outline-none transition focus:border-[#1b1b18]/40"
+                >
+                {% if error("code") %}<p class="text-xs text-red-700">{{ error("code") }}</p>{% endif %}
+                <button type="submit" class="w-full rounded-full bg-[#1b1b18] px-5 py-3 text-xs font-medium uppercase tracking-[0.14em] text-[#faf9f6] transition hover:bg-[#33322e]">
+                    Continue
+                </button>
+            </form>
+        {% endif %}
+    </section>
+{% endblock %}

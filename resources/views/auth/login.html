@@ -1,0 +1,54 @@
+{% extends "layouts.app" %}
+
+{% block title %}Sign in — {{ app_name }}{% endblock %}
+
+{% block body %}
+    <section class="mx-auto flex w-full max-w-md flex-col justify-center px-6 py-20 sm:px-8">
+        <p class="text-xs font-medium uppercase tracking-[0.22em] text-[#706f6c]">Welcome back</p>
+        <h1 class="mt-5 font-serif text-5xl leading-none tracking-tight">Sign in</h1>
+        <p class="mt-5 text-sm leading-relaxed text-[#706f6c]">
+            Your agent can start the login for you. If you arrived from an agent, approve its code after signing in.
+        </p>
+
+        {% if session("status") %}
+            <div class="mt-6 rounded-xl border border-[#1b1b18]/10 bg-white px-4 py-3 text-sm text-[#706f6c]">
+                {{ session("status") }}
+            </div>
+        {% endif %}
+
+        <div class="mt-8 space-y-3">
+            {% if github %}
+                <a href="/auth/github/redirect" class="flex w-full items-center justify-center rounded-full bg-[#1b1b18] px-5 py-3 text-sm font-medium text-[#faf9f6] transition hover:bg-[#33322e]">
+                    Continue with GitHub
+                </a>
+            {% endif %}
+            {% if google %}
+                <a href="/auth/google/redirect" class="flex w-full items-center justify-center rounded-full border border-[#1b1b18]/15 px-5 py-3 text-sm font-medium text-[#1b1b18] transition hover:border-[#1b1b18]/40">
+                    Continue with Google
+                </a>
+            {% endif %}
+        </div>
+
+        {% if not github and not google and not dev_login %}
+            <p class="mt-6 text-sm leading-relaxed text-[#706f6c]">
+                No sign-in provider is configured. Set `GITHUB_CLIENT_ID` or `GOOGLE_CLIENT_ID` to enable login.
+            </p>
+        {% endif %}
+
+        {% if dev_login %}
+            <div class="mt-10 border-t border-[#1b1b18]/10 pt-6">
+                <p class="text-xs font-medium uppercase tracking-[0.18em] text-[#706f6c]">Local development</p>
+                <form method="POST" action="/login/dev" class="mt-4 space-y-3">
+                    {{ csrf_field() }}
+                    <input name="name" value="{{ old("name") }}" placeholder="Your name" class="w-full rounded-xl border border-[#1b1b18]/15 bg-white px-4 py-3 text-sm outline-none transition focus:border-[#1b1b18]/40">
+                    {% if error("name") %}<p class="text-xs text-red-700">{{ error("name") }}</p>{% endif %}
+                    <input name="email" type="email" value="{{ old("email") }}" placeholder="you@example.com" class="w-full rounded-xl border border-[#1b1b18]/15 bg-white px-4 py-3 text-sm outline-none transition focus:border-[#1b1b18]/40">
+                    {% if error("email") %}<p class="text-xs text-red-700">{{ error("email") }}</p>{% endif %}
+                    <button type="submit" class="w-full rounded-full border border-[#1b1b18]/15 px-5 py-3 text-xs font-medium uppercase tracking-[0.14em] transition hover:border-[#1b1b18]/40">
+                        Continue locally
+                    </button>
+                </form>
+            </div>
+        {% endif %}
+    </section>
+{% endblock %}

@@ -1,0 +1,126 @@
+use laravel::cookie::{Cookie, SameSite};
+use laravel::http::header;
+use laravel::prelude::*;
+use laravel::time::ToSpan;
+
+use crate::config::Artifacts;
+use crate::models::{Artifact, ArtifactFile, Visibility};
+use crate::support::artifacts::{access_cookie_is_valid, access_cookie_value, grant_is_valid, normalize_path};
+
+const ACCESS_COOKIE: &str = "af_access";
+
+#[laravel::query]
+pub struct GrantQuery {
+    grant: String,
+}
+
+pub async fn grant(Params(slug): Params<String>, Query(query): Query<GrantQuery>) -> laravel::Result<Redirect> {
+    let Some(artifact) = Artifact::first_where(Artifact::slug.eq(&slug)).await? else {
+        laravel::abort!(404);
+    };
+
+    if !grant_is_valid(&artifact.slug, &query.grant) {
+        laravel::abort!(403);
+    }
+
+    let value = access_cookie_value(&artifact.slug)?;
+    let config = laravel::config();
+    let artifacts = config.section::<Artifacts>();
+    let cookie = Cookie::new(ACCESS_COOKIE, value)
+        .path(format!("/a/{}", artifact.slug))
+        .http_only(true)
+        .same_site(SameSite::Lax)
+        .max_age(12.hours())
+        .secure(artifacts.is_secure());
+
+    Ok(Redirect::to(artifact.path()).with_cookie(cookie))
+}
+
+pub async fn entry(Params(slug): Params<String>, request: Request) -> laravel::Result<Response> {
+    if !request.path().ends_with('/') {
+        return Ok(Redirect::to(format!("/a/{slug}/")).into_response());
+    }
+
+    serve(&slug, None, &request).await
+}
+
+pub async fn file(Params((slug, path)): Params<(String, String)>, request: Request) -> laravel::Result<Response> {
+    serve(&slug, Some(&path), &request).await
+}
+
+async fn serve(slug: &str, requested: Option<&str>, request: &Request) -> laravel::Result<Response> {
+    let Some(artifact) = Artifact::first_where(Artifact::slug.eq(slug)).await? else {
+        laravel::abort!(404);
+    };
+
+    if !has_access(&artifact, request) {
+        laravel::abort!(404);
+    }
+
+    let path = requested
+        .and_then(normalize_path)
+        .unwrap_or_else(|| artifact.entry_point.clone());
+
+    let Some(file) = find_file(&artifact, &path).await? else {
+        // Extension-less paths fall back to the entry point so small client-side routers work.
+        if !path.contains('.')
+            && let Some(entry) = find_file(&artifact, &artifact.entry_point).await?
+        {
+            return Ok(render(&artifact, entry));
+        }
+
+        laravel::abort!(404);
+    };
+
+    Ok(render(&artifact, file))
+}
+
+async fn find_file(artifact: &Artifact, path: &str) -> laravel::Result<Option<ArtifactFile>> {
+    let mut candidates = vec![path.to_owned()];
+
+    if path.ends_with('/') || path.is_empty() {
+        candidates.push(format!("{path}index.html"));
+    }
+
+    for candidate in candidates {
+        if let Some(file) =
+            ArtifactFile::first_where(ArtifactFile::artifact_id.eq(artifact.id) & ArtifactFile::path.eq(&candidate))
+                .await?
+        {
+            return Ok(Some(file));
+        }
+    }
+
+    Ok(None)
+}
+
+fn has_access(artifact: &Artifact, request: &Request) -> bool {
+    if artifact.visibility == Visibility::Private {
+        return request
+            .cookie(ACCESS_COOKIE)
+            .is_some_and(|value| access_cookie_is_valid(&artifact.slug, &value));
+    }
+
+    true
+}
+
+fn render(artifact: &Artifact, file: ArtifactFile) -> Response {
+    let mut response = Response::new(([(header::CONTENT_TYPE, file.content_type.clone())], file.content));
+    response = response
+        .with_header("x-content-type-options", "nosniff")
+        .with_header("referrer-policy", "no-referrer");
+
+    response = if artifact.visibility == Visibility::Private {
+        response.with_header("cache-control", "private, no-store")
+    } else if file.content_type.starts_with("text/html") {
+        response.with_header("cache-control", "public, max-age=0, must-revalidate")
+    } else {
+        response.with_header("cache-control", "public, max-age=300")
+    };
+
+    if artifact.visibility != Visibility::Public {
+        response = response.with_header("x-robots-tag", "noindex");
+    }
+
+    response
+}

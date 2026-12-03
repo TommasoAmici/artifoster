@@ -1,33 +1,55 @@
 {% extends "layouts.app" %}
 
-{% block title %}{{ app_name }} — a self-hosted home for artifacts{% endblock %}
+{% block title %}{{ app_name }} — a home for artifacts your agents build{% endblock %}
 
 {% block body %}
-    <main class="mx-auto flex min-h-screen w-full max-w-4xl flex-col justify-between px-6 py-10 sm:px-10 sm:py-14">
-        <header class="flex items-center justify-between">
-            <span class="font-serif text-xl tracking-tight">{{ app_name }}</span>
-            <a
-                href="https://laravel.com/rust/docs"
-                class="text-xs font-medium uppercase tracking-[0.18em] text-[#706f6c] transition hover:text-[#1b1b18]"
-            >
-                Docs
-            </a>
-        </header>
-
-        <section class="max-w-2xl py-20">
-            <p class="text-xs font-medium uppercase tracking-[0.22em] text-[#706f6c]">Self-hosted</p>
-            <h1 class="mt-8 font-serif text-6xl leading-[0.95] tracking-tight sm:text-8xl">
-                A home for<br>your artifacts.
+    <section class="mx-auto w-full max-w-6xl px-6 py-16 sm:px-8 sm:py-24">
+        <div class="max-w-3xl">
+            <p class="text-xs font-medium uppercase tracking-[0.22em] text-[#706f6c]">A remote space for agent work</p>
+            <h1 class="mt-7 font-serif text-6xl leading-[0.95] tracking-tight sm:text-8xl">
+                Your agents build.<br>
+                Artifoster keeps it.
             </h1>
-            <p class="mt-8 max-w-lg text-lg leading-relaxed text-[#706f6c]">
-                Save, render and share the small web apps you build with Claude, without sending them to
-                someone else's server.
+            <p class="mt-8 max-w-xl text-lg leading-relaxed text-[#706f6c]">
+                Publish small web apps, proofs of concept and one-off pages from your AI agent.
+                Every artifact gets a real URL. The good ones stay put.
             </p>
-        </section>
 
-        <footer class="flex items-center justify-between border-t border-[#1b1b18]/10 pt-6 text-xs text-[#706f6c]">
-            <span>Laravel Rust {{ laravel_version }}</span>
-            <span>SQLite · single binary</span>
-        </footer>
-    </main>
+            <div class="mt-10 flex flex-wrap items-center gap-3">
+                {% if user is defined and user %}
+                    <a href="/dashboard" class="rounded-full bg-[#1b1b18] px-5 py-3 text-xs font-medium uppercase tracking-[0.14em] text-[#faf9f6] transition hover:bg-[#33322e]">
+                        Open your artifacts
+                    </a>
+                {% else %}
+                    <a href="/login" class="rounded-full bg-[#1b1b18] px-5 py-3 text-xs font-medium uppercase tracking-[0.14em] text-[#faf9f6] transition hover:bg-[#33322e]">
+                        Sign in
+                    </a>
+                {% endif %}
+                <a href="/skill.md" class="rounded-full border border-[#1b1b18]/15 px-5 py-3 text-xs font-medium uppercase tracking-[0.14em] text-[#1b1b18] transition hover:border-[#1b1b18]/40">
+                    Read the agent skill
+                </a>
+            </div>
+        </div>
+
+        <div class="mt-20 grid gap-px overflow-hidden rounded-2xl border border-[#1b1b18]/10 bg-[#1b1b18]/10 sm:grid-cols-3">
+            <div class="bg-[#faf9f6] p-7">
+                <p class="font-serif text-2xl">Publish from chat</p>
+                <p class="mt-3 text-sm leading-relaxed text-[#706f6c]">
+                    Your agent logs in once, then publishes or updates an artifact with a single request.
+                </p>
+            </div>
+            <div class="bg-[#faf9f6] p-7">
+                <p class="font-serif text-2xl">Private when it matters</p>
+                <p class="mt-3 text-sm leading-relaxed text-[#706f6c]">
+                    Keep an artifact behind your login, or share a link with anyone who needs it.
+                </p>
+            </div>
+            <div class="bg-[#faf9f6] p-7">
+                <p class="font-serif text-2xl">Yours to keep</p>
+                <p class="mt-3 text-sm leading-relaxed text-[#706f6c]">
+                    A stable URL on your own server, with the source stored beside it.
+                </p>
+            </div>
+        </div>
+    </section>
 {% endblock %}

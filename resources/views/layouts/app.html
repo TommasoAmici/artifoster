@@ -11,7 +11,37 @@
 
         {{ vite("resources/css/app.css") }}
     </head>
-    <body class="bg-[#faf9f6] font-sans text-[#1b1b18] antialiased">
-        {% block body %}{% endblock %}
+    <body class="min-h-screen bg-[#faf9f6] font-sans text-[#1b1b18] antialiased">
+        <div class="flex min-h-screen flex-col">
+            <header class="border-b border-[#1b1b18]/10">
+                <div class="mx-auto flex w-full max-w-6xl items-center justify-between gap-6 px-6 py-4 sm:px-8">
+                    <a href="/" class="font-serif text-xl tracking-tight">{{ app_name }}</a>
+
+                    <nav class="flex items-center gap-5 text-sm">
+                        {% if user is defined and user %}
+                            <a href="/dashboard" class="text-[#706f6c] transition hover:text-[#1b1b18]">Artifacts</a>
+                            <span class="hidden text-[#706f6c] sm:inline">{{ user.name }}</span>
+                            <form method="POST" action="/logout">
+                                {{ csrf_field() }}
+                                <button type="submit" class="text-[#706f6c] transition hover:text-[#1b1b18]">Sign out</button>
+                            </form>
+                        {% else %}
+                            <a href="/login" class="rounded-full bg-[#1b1b18] px-4 py-2 text-xs font-medium uppercase tracking-[0.14em] text-[#faf9f6] transition hover:bg-[#33322e]">
+                                Sign in
+                            </a>
+                        {% endif %}
+                    </nav>
+                </div>
+            </header>
+
+            <main class="flex-1">{% block body %}{% endblock %}</main>
+
+            <footer class="border-t border-[#1b1b18]/10">
+                <div class="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-6 py-5 text-xs text-[#706f6c] sm:px-8">
+                    <span>{{ app_name }}</span>
+                    <span>Self-hosted · <a href="/skill.md" class="underline decoration-[#1b1b18]/20 underline-offset-4 transition hover:text-[#1b1b18]">Agent skill</a></span>
+                </div>
+            </footer>
+        </div>
     </body>
 </html>

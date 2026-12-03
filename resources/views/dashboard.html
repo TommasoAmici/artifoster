@@ -1,0 +1,102 @@
+{% extends "layouts.app" %}
+
+{% block title %}Your artifacts — {{ app_name }}{% endblock %}
+
+{% block body %}
+    <section class="mx-auto w-full max-w-6xl px-6 py-12 sm:px-8 sm:py-16">
+        {% if session("status") %}
+            <div class="mb-8 rounded-xl border border-[#1b1b18]/10 bg-white px-4 py-3 text-sm text-[#706f6c]">
+                {{ session("status") }}
+            </div>
+        {% endif %}
+
+        <div class="flex flex-wrap items-end justify-between gap-4">
+            <div>
+                <p class="text-xs font-medium uppercase tracking-[0.22em] text-[#706f6c]">Your space</p>
+                <h1 class="mt-4 font-serif text-5xl leading-none tracking-tight">Artifacts</h1>
+            </div>
+            <p class="text-sm text-[#706f6c]">
+                {{ artifacts|length }} published
+            </p>
+        </div>
+
+        {% if artifacts|length == 0 %}
+            <div class="mt-12 rounded-2xl border border-dashed border-[#1b1b18]/20 bg-white/60 px-8 py-14 text-center">
+                <p class="font-serif text-3xl">Nothing here yet.</p>
+                <p class="mx-auto mt-4 max-w-md text-sm leading-relaxed text-[#706f6c]">
+                    Ask your agent to build something and publish it here. Point the agent at your skill URL and it can log in, publish, and hand you a link.
+                </p>
+                <div class="mx-auto mt-7 flex max-w-xl items-center gap-2 rounded-xl border border-[#1b1b18]/10 bg-[#faf9f6] px-4 py-3 text-left">
+                    <code class="min-w-0 flex-1 truncate text-xs text-[#706f6c]">{{ app_url }}/skill.md</code>
+                </div>
+            </div>
+        {% else %}
+            <div class="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                {% for artifact in artifacts %}
+                    <article class="group flex flex-col justify-between rounded-2xl border border-[#1b1b18]/10 bg-white p-6 transition hover:border-[#1b1b18]/25">
+                        <div>
+                            <div class="flex items-center justify-between gap-3">
+                                <span class="rounded-full px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.16em] {% if artifact.private %}bg-[#f4ece4] text-[#8a4b2a]{% else %}bg-[#eef0e8] text-[#56603f]{% endif %}">
+                                    {{ artifact.visibility }}
+                                </span>
+                                <span class="text-[11px] text-[#706f6c]">{{ artifact.updated_at|for_humans }}</span>
+                            </div>
+                            <h2 class="mt-5 font-serif text-2xl leading-tight">{{ artifact.title }}</h2>
+                            {% if artifact.description %}
+                                <p class="mt-2 line-clamp-3 text-sm leading-relaxed text-[#706f6c]">{{ artifact.description }}</p>
+                            {% endif %}
+                        </div>
+
+                        <div class="mt-7 flex items-center justify-between gap-4 border-t border-[#1b1b18]/10 pt-4 text-xs">
+                            <a href="{{ artifact.open_url }}" target="_blank" rel="noopener" class="font-medium transition hover:text-[#8a4b2a]">
+                                Open ↗
+                            </a>
+                            <a href="/artifacts/{{ artifact.slug }}" class="text-[#706f6c] transition hover:text-[#1b1b18]">
+                                Details
+                            </a>
+                        </div>
+                    </article>
+                {% endfor %}
+            </div>
+        {% endif %}
+
+        <div class="mt-16 grid gap-6 lg:grid-cols-[1.4fr_1fr]">
+            <div class="rounded-2xl border border-[#1b1b18]/10 bg-white p-7">
+                <p class="text-xs font-medium uppercase tracking-[0.18em] text-[#706f6c]">Connect an agent</p>
+                <p class="mt-4 text-sm leading-relaxed text-[#706f6c]">
+                    Give your agent this skill URL. It will start a login, show you a code, and wait for you to approve it here. No API key to copy.
+                </p>
+                <div class="mt-5 rounded-xl border border-[#1b1b18]/10 bg-[#faf9f6] px-4 py-3">
+                    <code class="block truncate text-xs text-[#706f6c]">{{ app_url }}/skill.md</code>
+                </div>
+            </div>
+
+            <div class="rounded-2xl border border-[#1b1b18]/10 bg-white p-7">
+                <p class="text-xs font-medium uppercase tracking-[0.18em] text-[#706f6c]">Connected agents</p>
+
+                {% if tokens|length == 0 %}
+                    <p class="mt-4 text-sm leading-relaxed text-[#706f6c]">No agents connected yet.</p>
+                {% else %}
+                    <ul class="mt-4 space-y-4">
+                        {% for token in tokens %}
+                            <li class="flex items-start justify-between gap-4 border-b border-[#1b1b18]/10 pb-4 last:border-0 last:pb-0">
+                                <div>
+                                    <p class="text-sm font-medium">{{ token.name }}</p>
+                                    <p class="mt-1 text-xs text-[#706f6c]">
+                                        Connected {{ token.created_at|for_humans }}
+                                        {% if token.last_used_at %}· used {{ token.last_used_at|for_humans }}{% endif %}
+                                    </p>
+                                </div>
+                                <form method="POST" action="/agent-tokens/{{ token.id }}">
+                                    {{ csrf_field() }}
+                                    <input type="hidden" name="_method" value="DELETE">
+                                    <button type="submit" class="text-xs text-[#706f6c] transition hover:text-[#8a4b2a]">Revoke</button>
+                                </form>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                {% endif %}
+            </div>
+        </div>
+    </section>
+{% endblock %}

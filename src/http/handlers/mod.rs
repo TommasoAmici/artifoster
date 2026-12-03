@@ -1,1 +1,10 @@
+pub mod activations;
+pub mod agent_auth;
+pub mod agent_tokens;
+pub mod artifact_serving;
+pub mod artifacts;
+pub mod auth;
+pub mod dashboard;
+pub mod manage_artifacts;
+pub mod skill;
 pub mod welcome;

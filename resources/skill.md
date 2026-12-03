@@ -1,0 +1,123 @@
+# Artifoster
+
+Artifoster is a small self-hosted home for web pages and apps an agent builds for
+a person. Publish a self-contained HTML app, give the user the URL, and update it
+in place when they ask for changes.
+
+Base URL: `%BASE_URL%`
+
+## When to use this skill
+
+Use Artifoster when the user asks you to build something they should open in a
+browser: a calculator, a visual explainer, a proof of concept, a one-off tool, or
+a small multi-page app. A single HTML file with inline CSS and JavaScript is the
+best default. Split files only when it keeps the source readable.
+
+## Log in with the user
+
+Do not ask the user for a password or an API key. Start a device login and let
+them approve it in their browser.
+
+1. Start a login:
+
+   ```http
+   POST %BASE_URL%/api/agent/login
+   Content-Type: application/json
+
+   { "name": "Claude Code" }
+   ```
+
+   The response contains `device_code`, `user_code`, `verification_url`,
+   `expires_in`, and `interval`.
+
+2. Show the user `verification_url` and tell them to approve the request. If they
+   are not signed in, the page asks them to sign in first.
+
+3. Poll every `interval` seconds:
+
+   ```http
+   POST %BASE_URL%/api/agent/login/token
+   Content-Type: application/json
+
+   { "device_code": "dc_..." }
+   ```
+
+   While the user decides, the response is `202` with `{ "status": "pending" }`.
+   Once approved, it returns:
+
+   ```json
+   { "token": "af_...", "token_type": "Bearer", "token_id": 7 }
+   ```
+
+   Keep the token in the agent's own credential store. Do not print it into chat
+   logs or commit it. If the code expires, start a new login.
+
+## Publish or update an artifact
+
+`PUT` creates the artifact if the slug is free and publishes a new version if it
+already belongs to this user. It is safe to use the same call again after edits.
+
+```http
+PUT %BASE_URL%/api/artifacts/inches-to-cm
+Authorization: Bearer af_...
+Content-Type: application/json
+
+{
+  "title": "Inches to centimeters",
+  "description": "A tiny converter.",
+  "visibility": "unlisted",
+  "entry_point": "index.html",
+  "files": [
+    {
+      "path": "index.html",
+      "content": "<!doctype html><html>...</html>"
+    },
+    {
+      "path": "app.css",
+      "content": "body { font-family: system-ui; }"
+    }
+  ]
+}
+```
+
+- `slug` is optional in the body; the URL segment wins. Use lowercase letters,
+  numbers and dashes.
+- `visibility` is `public`, `unlisted`, or `private`. Default: `unlisted`.
+  - `public`: anyone with the link; search engines may index it.
+  - `unlisted`: anyone with the link; not indexed.
+  - `private`: only the owner, opened from their dashboard.
+- `entry_point` defaults to `index.html` and must name one of the files.
+- Each file needs `path` and either `content` (UTF-8 text) or `content_base64`
+  (binary). Paths are relative and may not contain `..` or start with `/`.
+- The artifact limit is 5 MB across all files and 200 files.
+
+The response is `201` when created and `200` when updated. It includes `url`,
+`version`, and the file list.
+
+When updating, send only the fields you want to change. Omit `files` to change
+metadata only; send `files` to replace every file.
+
+## Read, list, and delete
+
+```http
+GET    %BASE_URL%/api/artifacts
+GET    %BASE_URL%/api/artifacts/inches-to-cm
+DELETE %BASE_URL%/api/artifacts/inches-to-cm
+Authorization: Bearer af_...
+```
+
+`GET` on one artifact includes each file's text content or base64 content, so you
+can recover the source before making a change.
+
+## What to hand back to the user
+
+Give the user the `url` from the publish response. For a private artifact, do
+not share that URL; tell them it is in their Artifoster dashboard instead.
+
+## Good artifacts
+
+- Set a descriptive `<title>` and viewport meta tag.
+- Keep everything relative so the app works under its artifact URL.
+- Avoid external build steps and network calls that might disappear.
+- If the app stores state in `localStorage`, namespace keys with the slug.
+- Test the page by opening it after publishing; fix and `PUT` again.
