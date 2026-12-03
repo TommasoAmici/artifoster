@@ -3,6 +3,7 @@ pub mod activations;
 pub mod agent_auth;
 pub mod agent_tokens;
 pub mod artifact_serving;
+pub mod artifact_shares;
 pub mod artifacts;
 pub mod auth;
 pub mod dashboard;

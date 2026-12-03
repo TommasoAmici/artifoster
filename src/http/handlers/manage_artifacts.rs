@@ -4,7 +4,7 @@ use laravel::view::View;
 use serde::Serialize;
 
 use crate::http::handlers::dashboard;
-use crate::models::{Artifact, ArtifactFile, User, Visibility};
+use crate::models::{Artifact, ArtifactFile, ArtifactShare, User, Visibility};
 use crate::support::artifacts::grant_url;
 
 #[derive(Serialize)]
@@ -12,6 +12,16 @@ struct FileRow {
     path: String,
     size: i64,
     content_type: String,
+}
+
+#[derive(Serialize)]
+struct ShareRow {
+    id: u64,
+    url: Option<String>,
+    expires_at: Option<String>,
+    created_at: String,
+    last_used_at: Option<String>,
+    expired: bool,
 }
 
 #[laravel::input(fills = Artifact)]
@@ -33,6 +43,12 @@ pub async fn show(Authenticated(user): Authenticated<User>, Params(slug): Params
         .get()
         .await?;
 
+    let shares = ArtifactShare::query()
+        .filter(ArtifactShare::artifact_id.eq(artifact.id))
+        .order_by(ArtifactShare::created_at.desc())
+        .get()
+        .await?;
+
     let public_url = artifact.share_url();
     let open_url = format!("/artifacts/{}/open", artifact.slug);
 
@@ -45,10 +61,22 @@ pub async fn show(Authenticated(user): Authenticated<User>, Params(slug): Params
                 size: file.size,
                 content_type: file.content_type.clone(),
             }).collect::<Vec<_>>(),
+            shares => shares.iter().map(share_row).collect::<Vec<_>>(),
             public_url,
             open_url,
         },
     ))
+}
+
+fn share_row(share: &ArtifactShare) -> ShareRow {
+    ShareRow {
+        id: share.id,
+        url: share.url().ok(),
+        expires_at: share.expires_at.as_ref().map(ToString::to_string),
+        created_at: share.created_at.to_string(),
+        last_used_at: share.last_used_at.as_ref().map(ToString::to_string),
+        expired: share.is_expired(),
+    }
 }
 
 pub async fn update(
@@ -84,7 +112,7 @@ pub async fn open(Authenticated(user): Authenticated<User>, Params(slug): Params
     Ok(Redirect::to(artifact.share_url()))
 }
 
-async fn find_owned(user: &User, slug: &str) -> laravel::Result<Artifact> {
+pub(crate) async fn find_owned(user: &User, slug: &str) -> laravel::Result<Artifact> {
     let Some(artifact) = Artifact::first_where(Artifact::user_id.eq(user.id) & Artifact::slug.eq(slug)).await? else {
         laravel::abort!(404);
     };

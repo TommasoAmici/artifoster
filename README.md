@@ -75,6 +75,19 @@ Artifacts are stored in the database as files, up to 5 MB and 200 files each. A
 Slugs are unique per account; the public URL combines an opaque sqid with the
 slug, such as `/a/UkLZ8a/inches-to-cm/`.
 
+## Sharing private artifacts
+
+A private artifact stays out of the public index and cannot be opened from its
+plain URL. Its page in the console offers **Share privately**: create a link that
+grants anyone holding it access without an account. Choose a 24-hour, 7-day,
+30-day or non-expiring link, and revoke any link later from the same page.
+
+Share links are stored hashed for lookup, with the link itself encrypted so it
+can be copied again later, and they are bound to the artifact origin. Opening
+one sets a signed access cookie for that artifact; revoking the link invalidates
+the cookie on the next request. Share links survive new versions, and changing an
+artifact's visibility does not silently create one.
+
 ## Agent login
 
 The preferred path is an SSH key:

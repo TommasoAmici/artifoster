@@ -1,12 +1,14 @@
 use laravel::cookie::{Cookie, SameSite};
 use laravel::http::header;
+use laravel::model::update;
 use laravel::prelude::*;
 use laravel::time::ToSpan;
 
 use crate::config::Artifacts;
-use crate::models::{Artifact, ArtifactFile, Visibility};
+use crate::models::{Artifact, ArtifactFile, ArtifactShare, Visibility};
 use crate::support::artifacts::{
-    access_cookie_is_valid, access_cookie_value, decode_sqid, grant_is_valid, normalize_path,
+    access_cookie_is_valid, access_cookie_share_id, access_cookie_value, decode_sqid, grant_is_valid, normalize_path,
+    share_access_cookie_value,
 };
 
 const ACCESS_COOKIE: &str = "af_access";
@@ -34,6 +36,42 @@ pub async fn grant(Params(sqid): Params<String>, Query(query): Query<GrantQuery>
         .secure(artifacts.is_secure());
 
     Ok(Redirect::to(artifact.public_path()).with_cookie(cookie))
+}
+
+pub async fn shared(Params(token): Params<String>) -> laravel::Result<Redirect> {
+    let Some(mut share) = ArtifactShare::find_by_token(&token).await? else {
+        laravel::abort!(404);
+    };
+
+    if !share.is_active() {
+        laravel::abort!(404);
+    }
+
+    let Some(artifact) = Artifact::find(share.artifact_id).await? else {
+        laravel::abort!(404);
+    };
+
+    let sqid = artifact.sqid();
+    let expires = share.access_expires_at();
+    let value = share_access_cookie_value(&sqid, share.id, expires)?;
+    let config = laravel::config();
+    let artifacts = config.section::<Artifacts>();
+    let cookie = Cookie::new(ACCESS_COOKIE, value)
+        .path(format!("/a/{sqid}"))
+        .http_only(true)
+        .same_site(SameSite::Lax)
+        .expires(expires)
+        .secure(artifacts.is_secure());
+
+    update!(share {
+        last_used_at: Some(laravel::now())
+    })
+    .await?;
+
+    Ok(Redirect::to(artifact.public_path())
+        .with_header("cache-control", "no-store")
+        .with_header("referrer-policy", "no-referrer")
+        .with_cookie(cookie))
 }
 
 pub async fn root(Params(sqid): Params<String>) -> laravel::Result<Redirect> {
@@ -74,7 +112,7 @@ async fn find(sqid: &str) -> laravel::Result<Artifact> {
 }
 
 async fn serve(artifact: &Artifact, requested: Option<&str>, request: &Request) -> laravel::Result<Response> {
-    if !has_access(artifact, request) {
+    if !has_access(artifact, request).await? {
         laravel::abort!(404);
     }
 
@@ -121,14 +159,29 @@ async fn find_file(artifact: &Artifact, path: &str) -> laravel::Result<Option<Ar
     Ok(None)
 }
 
-fn has_access(artifact: &Artifact, request: &Request) -> bool {
-    if artifact.visibility == Visibility::Private {
-        return request
-            .cookie(ACCESS_COOKIE)
-            .is_some_and(|value| access_cookie_is_valid(&artifact.sqid(), &value));
+async fn has_access(artifact: &Artifact, request: &Request) -> laravel::Result<bool> {
+    if artifact.visibility != Visibility::Private {
+        return Ok(true);
     }
 
-    true
+    let Some(value) = request.cookie(ACCESS_COOKIE) else {
+        return Ok(false);
+    };
+
+    let sqid = artifact.sqid();
+
+    if access_cookie_is_valid(&sqid, &value) {
+        return Ok(true);
+    }
+
+    let Some(share_id) = access_cookie_share_id(&sqid, &value) else {
+        return Ok(false);
+    };
+
+    let share =
+        ArtifactShare::first_where(ArtifactShare::id.eq(share_id) & ArtifactShare::artifact_id.eq(artifact.id)).await?;
+
+    Ok(share.is_some_and(|share| share.is_active()))
 }
 
 fn render(artifact: &Artifact, file: ArtifactFile) -> Response {

@@ -1,6 +1,7 @@
 use std::sync::OnceLock;
 
 use laravel::prelude::Dates;
+use laravel::time::Timestamp;
 use sqids::Sqids;
 
 const SQIDS_ALPHABET: &str = "To2QeszH7ACUil0hBKFDfL1k8O9NVGn3mqXjgutPSRMcr6WyvxaZEYp5Idbw4J";
@@ -107,6 +108,10 @@ pub fn access_cookie_value(sqid: &str) -> laravel::Result<String> {
     laravel::crypt::encrypt_string(&format!("{sqid}:{expires}"))
 }
 
+pub fn share_access_cookie_value(sqid: &str, share_id: u64, expires: Timestamp) -> laravel::Result<String> {
+    laravel::crypt::encrypt_string(&format!("share:{share_id}:{sqid}:{}", expires.as_second()))
+}
+
 pub fn grant_is_valid(sqid: &str, grant: &str) -> bool {
     let Ok(value) = laravel::crypt::decrypt_string(grant) else {
         return false;
@@ -125,6 +130,32 @@ pub fn grant_is_valid(sqid: &str, grant: &str) -> bool {
 
 pub fn access_cookie_is_valid(sqid: &str, value: &str) -> bool {
     grant_is_valid(sqid, value)
+}
+
+pub fn access_cookie_share_id(sqid: &str, value: &str) -> Option<u64> {
+    let value = laravel::crypt::decrypt_string(value).ok()?;
+    let mut parts = value.split(':');
+
+    if parts.next()? != "share" {
+        return None;
+    }
+
+    let share_id = parts.next()?.parse::<u64>().ok()?;
+    let granted_sqid = parts.next()?;
+    let expires = parts.next()?.parse::<i64>().ok()?;
+
+    if parts.next().is_some() {
+        return None;
+    }
+
+    (granted_sqid == sqid && laravel::now().timestamp().as_second() <= expires).then_some(share_id)
+}
+
+pub fn share_url(token: &str) -> String {
+    let config = laravel::config();
+    let artifacts = config.section::<crate::config::Artifacts>();
+
+    format!("{}/_share/{token}", artifacts.origin())
 }
 
 pub fn content_type_for(path: &str) -> String {

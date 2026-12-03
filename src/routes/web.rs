@@ -3,8 +3,8 @@ use laravel::http::middleware::{PreventRequestForgery, Throttle};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    account, activations, agent_tokens, auth, dashboard, login_links, manage_artifacts, passkeys, skill, ssh_keys,
-    welcome,
+    account, activations, agent_tokens, artifact_shares, auth, dashboard, login_links, manage_artifacts, passkeys,
+    skill, ssh_keys, welcome,
 };
 use crate::http::middleware::share_user;
 
@@ -55,6 +55,11 @@ pub fn routes(route: &mut Router) {
             route.put("/artifacts/{artifact}", manage_artifacts::update);
             route.delete("/artifacts/{artifact}", manage_artifacts::destroy);
             route.get("/artifacts/{artifact}/open", manage_artifacts::open);
+            route.post("/artifacts/{artifact}/shares", artifact_shares::store);
+            route.delete(
+                "/artifacts/{artifact}/shares/{artifact_share}",
+                artifact_shares::destroy,
+            );
 
             route.delete("/agent-tokens/{agent_token}", agent_tokens::destroy);
 

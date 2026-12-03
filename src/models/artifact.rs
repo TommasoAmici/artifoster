@@ -36,7 +36,7 @@ impl Visibility {
         match self {
             Self::Public => "Anyone with the link can open it.",
             Self::Unlisted => "Only people with the link can open it.",
-            Self::Private => "Only you can open it from your dashboard.",
+            Self::Private => "Only you, or someone with a share link, can open it.",
         }
     }
 }

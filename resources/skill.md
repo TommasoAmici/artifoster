@@ -125,7 +125,8 @@ Content-Type: application/json
 - `visibility` is `public`, `unlisted`, or `private`. Default: `unlisted`.
   - `public`: anyone with the link; search engines may index it.
   - `unlisted`: anyone with the link; not indexed.
-  - `private`: only the owner, opened from their dashboard.
+  - `private`: only the owner, or someone with a share link the owner creates in
+    the dashboard.
 - `entry_point` defaults to `index.html` and must name one of the files.
 - Each file needs `path` and either `content` (UTF-8 text) or `content_base64`
   (binary). Paths are relative and may not contain `..` or start with `/`.
@@ -152,7 +153,9 @@ can recover the source before making a change.
 ## What to hand back to the user
 
 Give the user the `url` from the publish response. For a private artifact, do
-not share that URL; tell them it is in their Artifoster dashboard instead.
+not share that URL; tell them it is in their Artifoster dashboard instead. From
+the artifact's page they can create a share link that lets other people open it
+without signing in, with an expiry and a revoke button.
 
 ## Good artifacts
 
