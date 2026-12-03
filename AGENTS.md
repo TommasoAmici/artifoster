@@ -25,8 +25,12 @@ These apply to every change in this repository, including agents.
 - Every task starts in its own worktree, created with `git twig new`, never with
   `git worktree add` and never by editing `main` directly.
 - `git twig new -b <branch> ../<name> HEAD` from the main checkout, then work in
-  the new path. Keep the worktree for the life of the task; remove it with
-  `git twig remove <path>` only after its branch is merged and the user agrees.
+  the new path.
+- When a change is finished and verified, land it on `main` and delete the
+  worktree without asking. Merge from the main checkout (`git merge --ff-only
+  <branch>` when it fast-forwards), rerun `mise run check` if the merge was not a
+  fast-forward, then remove the worktree with `git twig remove <path>`. Leave the
+  merged branch in place unless its deletion is explicitly requested.
 - Branch names are prefixed by intent: `feat/`, `fix/`, `refactor/`, `docs/`,
   `chore/`.
 - Do not use a worktree someone else created without confirming it is yours to
