@@ -269,24 +269,47 @@ fn closed_signups() -> Application {
 }
 
 #[laravel::test(app = closed_signups)]
-async fn passkey_sign_ups_can_be_closed(app: Application) {
+async fn the_first_passkey_can_create_the_only_account_when_signups_are_closed(
+    app: Application,
+) -> laravel::Result<()> {
+    app.get("/login")
+        .await
+        .assert_ok()
+        .assert_see("Create an account with a passkey");
+    app.get("/register").await.assert_ok();
+
+    let mut authenticator = SoftPasskey::new(true);
+    let options = app
+        .post("/webauthn/register/options")
+        .json(json!({ "name": "First User" }))
+        .await;
+    options.assert_ok();
+
+    let creation: CreationChallengeResponse = serde_json::from_value(options.json()).unwrap();
+    let credential = authenticator
+        .do_registration(origin(), creation)
+        .expect("the soft passkey registers");
+
+    let verified = app
+        .post("/webauthn/register/verify")
+        .with_cookies_from(&options)
+        .json(serde_json::to_value(credential).unwrap())
+        .await;
+    verified.assert_ok();
+
+    app.get("/dashboard").with_cookies_from(&verified).await.assert_ok();
+    app.assert_database_count("users", 1).await;
+
     app.get("/register").await.assert_forbidden();
-
     app.post("/webauthn/register/options")
-        .json(json!({ "name": "Closed Signup" }))
+        .json(json!({ "name": "Second User" }))
         .await
         .assert_forbidden();
-
-    app.post("/webauthn/register/verify")
-        .json(json!({}))
-        .await
-        .assert_forbidden();
-
     app.get("/login")
         .await
         .assert_ok()
         .assert_see("Sign-ups are closed.")
         .assert_dont_see("Create an account with a passkey");
 
-    app.assert_database_count("users", 0).await;
+    Ok(())
 }

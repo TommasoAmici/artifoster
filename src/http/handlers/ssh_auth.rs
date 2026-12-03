@@ -77,7 +77,7 @@ pub async fn start(Json(input): Json<StartRequest>) -> laravel::Result<Response>
             ),
             Some(_) => laravel::abort!(403, "That SSH key has been revoked."),
             None => {
-                ensure_signups_open()?;
+                ensure_signups_open().await?;
 
                 (SshChallengeKind::Enroll, None, LOGIN_NAMESPACE, 10.minutes(), 600)
             }
@@ -144,7 +144,7 @@ pub async fn login(Json(input): Json<VerifyRequest>) -> laravel::Result<Response
     let mut key = match SshKey::find_active(&challenge.fingerprint).await? {
         Some(key) => key,
         None if challenge.kind == SshChallengeKind::Enroll => {
-            ensure_signups_open()?;
+            ensure_signups_open().await?;
 
             let user = create!(User {
                 name: &challenge.key_label,
