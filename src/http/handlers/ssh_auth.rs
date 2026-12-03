@@ -1,3 +1,4 @@
+use laravel::db::{self, col, values};
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::time::ToSpan;
@@ -131,6 +132,10 @@ pub async fn login(Json(input): Json<VerifyRequest>) -> laravel::Result<Response
         )));
     }
 
+    if !claim_challenge(&challenge).await? {
+        laravel::abort!(409, "That challenge has expired. Start the login again.");
+    }
+
     let mut key = match SshKey::find_active(&challenge.fingerprint).await? {
         Some(key) => key,
         None if challenge.kind == SshChallengeKind::Enroll => {
@@ -171,10 +176,6 @@ pub async fn login(Json(input): Json<VerifyRequest>) -> laravel::Result<Response
 
     update!(key {
         last_used_at: laravel::now()
-    })
-    .await?;
-    update!(challenge {
-        consumed_at: laravel::now()
     })
     .await?;
 
@@ -219,6 +220,10 @@ pub async fn link(Json(input): Json<VerifyRequest>) -> laravel::Result<Response>
         )));
     }
 
+    if !claim_challenge(&challenge).await? {
+        laravel::abort!(409, "That challenge has expired. Create a new link code.");
+    }
+
     let user_id = challenge.user_id.or_abort(400)?;
 
     if let Some(existing) = SshKey::first_where(SshKey::fingerprint.eq(&challenge.fingerprint)).await?
@@ -253,17 +258,28 @@ pub async fn link(Json(input): Json<VerifyRequest>) -> laravel::Result<Response>
         }
     };
 
-    update!(challenge {
-        consumed_at: laravel::now()
-    })
-    .await?;
-
     Ok(Response::new(Json(json!({
         "id": ssh_key.id,
         "fingerprint": ssh_key.fingerprint,
         "label": ssh_key.label,
         "created_at": ssh_key.created_at,
     }))))
+}
+
+/// Atomically marks an unused challenge as consumed so two concurrent verifies
+/// cannot both mint an agent token from the same signature.
+async fn claim_challenge(challenge: &SshChallenge) -> laravel::Result<bool> {
+    let now = laravel::now().timestamp();
+    let claimed = db::table("ssh_challenges")
+        .filter(col("id").eq(challenge.id))
+        .filter(col("consumed_at").is_null())
+        .update(values! {
+            consumed_at: now,
+            updated_at: now,
+        })
+        .await?;
+
+    Ok(claimed > 0)
 }
 
 fn login_url(token: &str) -> String {

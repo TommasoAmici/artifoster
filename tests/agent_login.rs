@@ -86,6 +86,38 @@ async fn approving_a_login_does_not_link_the_agents_ssh_key(app: Application) ->
 }
 
 #[laravel::test]
+async fn a_device_code_can_only_be_used_once(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    let started = app
+        .post("/api/agent/login")
+        .json(json!({ "name": "Claude Code" }))
+        .await;
+    let body = started.json();
+    let device_code = body["device_code"].as_str().unwrap().to_owned();
+    let user_code = body["user_code"].as_str().unwrap().to_owned();
+
+    app.post(format!("/activate/{user_code}"))
+        .acting_as(&user)
+        .form([("decision", "approve")])
+        .await
+        .assert_redirect_to("/dashboard");
+
+    app.post("/api/agent/login/token")
+        .json(json!({ "device_code": device_code }))
+        .await
+        .assert_ok();
+
+    app.post("/api/agent/login/token")
+        .json(json!({ "device_code": device_code }))
+        .await
+        .assert_status(409)
+        .assert_json_path("error", "device_code_used");
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn denying_a_login_does_not_link_the_key(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
 

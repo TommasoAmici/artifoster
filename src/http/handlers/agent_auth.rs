@@ -1,4 +1,5 @@
-use laravel::model::{create, update};
+use laravel::db::{self, col, values};
+use laravel::model::create;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 use serde_json::{Value, json};
@@ -55,7 +56,7 @@ pub struct PollLogin {
 }
 
 pub async fn token(Json(input): Json<PollLogin>) -> laravel::Result<Response> {
-    let Some(mut authorization) = DeviceAuthorization::find_by_device_code(&input.device_code).await? else {
+    let Some(authorization) = DeviceAuthorization::find_by_device_code(&input.device_code).await? else {
         return Ok(Response::new((
             StatusCode::BAD_REQUEST,
             Json(json!({ "error": "invalid_device_code" })),
@@ -83,6 +84,25 @@ pub async fn token(Json(input): Json<PollLogin>) -> laravel::Result<Response> {
             Json(json!({ "error": "device_code_used" })),
         ))),
         DeviceStatus::Approved => {
+            let now = laravel::now().timestamp();
+            let claimed = db::table("device_authorizations")
+                .filter(col("id").eq(authorization.id))
+                .filter(col("status").eq("approved"))
+                .filter(col("consumed_at").is_null())
+                .update(values! {
+                    status: "consumed",
+                    consumed_at: now,
+                    updated_at: now,
+                })
+                .await?;
+
+            if claimed == 0 {
+                return Ok(Response::new((
+                    StatusCode::CONFLICT,
+                    Json(json!({ "error": "device_code_used" })),
+                )));
+            }
+
             let user_id = authorization.user_id.or_abort(400)?;
             let user = User::find(user_id).await?.or_abort(404)?;
 
@@ -92,12 +112,6 @@ pub async fn token(Json(input): Json<PollLogin>) -> laravel::Result<Response> {
                 token_hash: AgentToken::hash(&plaintext),
                 last_used_at: laravel::now(),
                 user: &user,
-            })
-            .await?;
-
-            update!(authorization {
-                status: DeviceStatus::Consumed,
-                consumed_at: laravel::now(),
             })
             .await?;
 
