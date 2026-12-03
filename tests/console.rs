@@ -229,6 +229,7 @@ async fn the_activation_page_renders(app: Application) -> laravel::Result<()> {
 async fn the_security_prune_command_removes_only_expired_records(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let artifact = create!(Artifact {
+        public_id: generate_public_id(),
         slug: "prune",
         title: "Prune",
         visibility: Visibility::Unlisted,
