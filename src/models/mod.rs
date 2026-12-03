@@ -2,6 +2,7 @@ mod agent_token;
 mod artifact;
 mod artifact_file;
 mod artifact_share;
+mod artifact_version;
 mod device_authorization;
 mod login_link;
 mod passkey;
@@ -12,8 +13,9 @@ mod user;
 
 pub use agent_token::{AgentToken, AgentTokenFactory};
 pub use artifact::{Artifact, ArtifactFactory, ArtifactPolicy, Visibility};
-pub use artifact_file::{ArtifactFile, ArtifactFileFactory};
+pub use artifact_file::ArtifactFile;
 pub use artifact_share::ArtifactShare;
+pub use artifact_version::ArtifactVersion;
 pub use device_authorization::{DeviceAuthorization, DeviceStatus};
 pub use login_link::LoginLink;
 pub use passkey::Passkey;

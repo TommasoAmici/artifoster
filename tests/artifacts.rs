@@ -1,5 +1,5 @@
 use app::models::{AgentToken, Artifact, User};
-use app::support::artifacts::{access_cookie_value, grant_url};
+use app::support::artifacts::{access_cookie_value, grant_url, grant_url_for};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
@@ -74,7 +74,95 @@ async fn agents_can_publish_and_serve_an_artifact(app: Application) -> laravel::
 }
 
 #[laravel::test]
-async fn publishing_twice_updates_the_artifact_in_place(app: Application) -> laravel::Result<()> {
+async fn publishing_again_keeps_the_previous_version_available(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let token = agent_token(&user).await?;
+
+    app.put("/api/artifacts/inches-to-cm")
+        .token(&token)
+        .json(page("first"))
+        .await
+        .assert_created()
+        .assert_json_path("version", 1)
+        .assert_json_path_where("version_url", |url: String| url.contains("/v/1/"));
+
+    app.put("/api/artifacts/inches-to-cm")
+        .token(&token)
+        .json(page("second"))
+        .await
+        .assert_ok()
+        .assert_json_path("version", 2)
+        .assert_json_path_where("version_url", |url: String| url.contains("/v/2/"));
+
+    let artifact = published(&user, "inches-to-cm").await?;
+    let first = artifact.version_path(1);
+    let second = artifact.version_path(2);
+
+    app.get(&first)
+        .await
+        .assert_ok()
+        .assert_see("first")
+        .assert_header("cache-control", "public, max-age=31536000, immutable");
+
+    app.get(&second).await.assert_ok().assert_see("second");
+    app.get(artifact.public_path()).await.assert_ok().assert_see("second");
+    app.get(artifact.version_path(3)).await.assert_not_found();
+
+    app.assert_database_count("artifacts", 1).await;
+    app.assert_database_count("artifact_versions", 2).await;
+    app.assert_database_count("artifact_files", 4).await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn publishing_a_new_entry_point_keeps_the_old_version_whole(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let token = agent_token(&user).await?;
+
+    app.put("/api/artifacts/site")
+        .token(&token)
+        .json(json!({
+            "title": "Site",
+            "entry_point": "index.html",
+            "files": [
+                { "path": "index.html", "content": "old home" },
+                { "path": "app.css", "content": "old styles" },
+            ],
+        }))
+        .await
+        .assert_created();
+
+    app.put("/api/artifacts/site")
+        .token(&token)
+        .json(json!({
+            "entry_point": "home.html",
+            "files": [
+                { "path": "home.html", "content": "new home" },
+            ],
+        }))
+        .await
+        .assert_ok()
+        .assert_json_path("version", 2);
+
+    let artifact = published(&user, "site").await?;
+    let first = artifact.version_path(1);
+    let second = artifact.version_path(2);
+
+    app.get(&first).await.assert_ok().assert_see("old home");
+    app.get(format!("{first}app.css"))
+        .await
+        .assert_ok()
+        .assert_see("old styles");
+    app.get(&second).await.assert_ok().assert_see("new home");
+    app.get(artifact.public_path()).await.assert_ok().assert_see("new home");
+    app.get(format!("{second}index.html")).await.assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn metadata_updates_do_not_create_a_version(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let token = agent_token(&user).await?;
 
@@ -86,16 +174,17 @@ async fn publishing_twice_updates_the_artifact_in_place(app: Application) -> lar
 
     app.put("/api/artifacts/inches-to-cm")
         .token(&token)
-        .json(page("second"))
+        .json(json!({ "title": "A better converter" }))
         .await
         .assert_ok()
-        .assert_json_path("version", 2);
+        .assert_json_path("version", 1);
 
     let artifact = published(&user, "inches-to-cm").await?;
 
-    app.get(artifact.public_path()).await.assert_ok().assert_see("second");
+    assert_eq!(artifact.title, "A better converter");
+    app.get(artifact.public_path()).await.assert_ok().assert_see("first");
 
-    app.assert_database_count("artifacts", 1).await;
+    app.assert_database_count("artifact_versions", 1).await;
     app.assert_database_count("artifact_files", 2).await;
 
     Ok(())
@@ -161,10 +250,22 @@ async fn private_artifacts_require_a_grant(app: Application) -> laravel::Result<
         .await
         .assert_created();
 
+    let mut second = page("private second");
+    second["visibility"] = json!("private");
+
+    app.put("/api/artifacts/secret")
+        .token(&token)
+        .json(second)
+        .await
+        .assert_ok()
+        .assert_json_path("version", 2);
+
     let artifact = published(&user, "secret").await?;
     let path = artifact.public_path();
+    let first = artifact.version_path(1);
 
     app.get(&path).await.assert_not_found();
+    app.get(&first).await.assert_not_found();
 
     let sqid = artifact.sqid();
     let url = app.scope(async || grant_url(&sqid)).await?;
@@ -180,7 +281,59 @@ async fn private_artifacts_require_a_grant(app: Application) -> laravel::Result<
         .cookie("af_access", &cookie)
         .await
         .assert_ok()
-        .assert_see("private");
+        .assert_see("private second");
+
+    app.get(&first)
+        .cookie("af_access", &cookie)
+        .await
+        .assert_ok()
+        .assert_see("private")
+        .assert_header("cache-control", "private, no-store");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn grants_can_target_an_old_private_version(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let token = agent_token(&user).await?;
+
+    let mut first = page("first");
+    first["visibility"] = json!("private");
+
+    app.put("/api/artifacts/secret")
+        .token(&token)
+        .json(first)
+        .await
+        .assert_created();
+
+    let mut second = page("second");
+    second["visibility"] = json!("private");
+
+    app.put("/api/artifacts/secret")
+        .token(&token)
+        .json(second)
+        .await
+        .assert_ok();
+
+    let artifact = published(&user, "secret").await?;
+    let path = artifact.version_path(1);
+    let sqid = artifact.sqid();
+    let target = path.clone();
+    let url = app.scope(async || grant_url_for(&sqid, Some(&target))).await?;
+    let grant_path = url
+        .strip_prefix("http://localhost:8000")
+        .expect("the grant URL uses the configured artifacts origin");
+
+    let granted = app.get(grant_path).await;
+    granted.assert_redirect_to(&path);
+    let cookie = granted.cookie("af_access").expect("the grant sets an access cookie");
+
+    app.get(&path)
+        .cookie("af_access", &cookie)
+        .await
+        .assert_ok()
+        .assert_see("first");
 
     Ok(())
 }
@@ -231,6 +384,9 @@ async fn an_agent_can_list_and_delete_its_artifacts(app: Application) -> laravel
         .token(&token)
         .await
         .assert_ok()
+        .assert_json_count_at("versions", 1)
+        .assert_json_path("versions.0.version", 1)
+        .assert_json_path("versions.0.current", true)
         .assert_json_fragment(json!({
             "path": "index.html",
             "content": "one",
@@ -297,6 +453,15 @@ async fn public_urls_canonicalize_the_slug_and_trailing_slash(app: Application) 
         .assert_redirect_to(&path);
     app.get(format!("/a/{sqid}/")).await.assert_redirect_to(&path);
     app.get(format!("/a/{sqid}/site")).await.assert_redirect_to(&path);
+
+    let version = artifact.version_path(1);
+    app.get(format!("/a/{sqid}/another-slug/v/1/"))
+        .await
+        .assert_redirect_to(&version);
+    app.get(format!("/a/{sqid}/site/v/1"))
+        .await
+        .assert_redirect_to(&version);
+    app.get(format!("/a/{sqid}/site/v/2/")).await.assert_not_found();
 
     app.get("/a/a/whatever/").await.assert_not_found();
 

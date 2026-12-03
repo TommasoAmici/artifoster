@@ -1,12 +1,13 @@
-use laravel::model::{BelongsTo, Faker, IntoCreate, create, factory, model};
+use laravel::model::{BelongsTo, model};
 use laravel::time::Timestamp;
 
-use crate::models::Artifact;
+use crate::models::ArtifactVersion;
 
 #[model]
 pub struct ArtifactFile {
     pub id: u64,
     pub artifact_id: u64,
+    pub artifact_version_id: u64,
     pub path: String,
     #[serde(skip)]
     pub content: Vec<u8>,
@@ -16,28 +17,11 @@ pub struct ArtifactFile {
     pub updated_at: Timestamp,
 
     #[belongs_to]
-    pub artifact: BelongsTo<Artifact>,
+    pub artifact_version: BelongsTo<ArtifactVersion>,
 }
 
 impl ArtifactFile {
     pub fn is_text(&self) -> bool {
         std::str::from_utf8(&self.content).is_ok()
-    }
-}
-
-#[factory(ArtifactFile)]
-pub struct ArtifactFileFactory;
-
-impl ArtifactFileFactory {
-    fn definition(fake: &mut Faker) -> impl IntoCreate<ArtifactFile> {
-        let content = fake.paragraph();
-
-        create!(ArtifactFile {
-            path: "index.html",
-            content: content.as_bytes().to_vec(),
-            content_type: "text/html; charset=utf-8",
-            size: content.len() as i64,
-            artifact: Artifact::factory(),
-        })
     }
 }

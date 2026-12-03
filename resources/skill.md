@@ -97,6 +97,11 @@ publishes a new version if it does. Slugs are only unique within one account, so
 other people can publish the same slug under their own URL. It is safe to use the
 same call again after edits.
 
+Sending `files` publishes a new version and keeps the previous one online. The
+main `url` always serves the latest version; `version_url` points at an immutable
+copy of this version at `/a/{sqid}/{slug}/v/{version}/`. Relative assets keep
+working inside that version because they resolve under the versioned path.
+
 ```http
 PUT %BASE_URL%/api/artifacts/inches-to-cm
 Authorization: Bearer af_...
@@ -133,10 +138,11 @@ Content-Type: application/json
 - The artifact limit is 5 MB across all files and 200 files.
 
 The response is `201` when created and `200` when updated. It includes `url`,
-`version`, and the file list.
+`version_url`, `version`, and the file list.
 
 When updating, send only the fields you want to change. Omit `files` to change
-metadata only; send `files` to replace every file.
+metadata only; send `files` to publish a new version with a complete replacement
+file set. Metadata-only updates do not increment `version` or change old URLs.
 
 ## Read, list, and delete
 
@@ -148,7 +154,9 @@ Authorization: Bearer af_...
 ```
 
 `GET` on one artifact includes each file's text content or base64 content, so you
-can recover the source before making a change.
+can recover the source before making a change. It includes a `versions` list with
+each version's number, `url`, entry point and creation time, newest first, so you
+can point someone at the exact version they are discussing.
 
 ## What to hand back to the user
 
