@@ -4,8 +4,9 @@ A self-hosted home for the small web apps your AI agents build. Publish a page,
 give the user a URL, and update it in place when they ask for changes.
 
 Artifacts are driven by agents, not by a web form. A user points their agent at
-`/skill.md`; the agent starts a device login, the user approves it in the browser,
-and the agent publishes with a bearer token. No account form, no API key to copy.
+`/skill.md`; the agent signs in with an SSH key, or starts a device login the user
+approves, and then publishes with a bearer token. Accounts use passkeys and SSH
+keys, with no OAuth app and no API key to copy.
 
 Built with [Laravel Rust](https://laravel.com/rust) and server-rendered
 [MiniJinja](https://docs.rs/minijinja) templates on a SQLite database. Tailwind
@@ -33,10 +34,25 @@ writes one for a fresh one.
 
 ## Signing in
 
-Add `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` or `GOOGLE_CLIENT_ID` /
-`GOOGLE_CLIENT_SECRET` to `.env`, with `/auth/{provider}/callback` registered as
-the callback URL. In `local` only, the login page also offers an email-only form
-so the app is usable before OAuth is configured.
+There are no OAuth apps to create. An account is created with a passkey, and any
+number of sign-in methods can be attached to it.
+
+- **Passkeys** use WebAuthn. On `localhost` the browser allows WebAuthn over
+  HTTP; in production the site must be served over HTTPS. The relying party
+  defaults to `APP_URL`; set `WEBAUTHN_RP_ID`, `WEBAUTHN_RP_ORIGIN`, and
+  `WEBAUTHN_RP_NAME` when the public origin differs from the internal one.
+- **SSH keys** are linked from **Account** → **Link an SSH key**. That gives a
+  one-time code; the agent runs
+  `scripts/artifoster-login.py --link-code CODE` to attach the key. After that,
+  `scripts/artifoster-login.py` signs a challenge, returns an agent token, and
+  prints a one-time URL that signs the browser in.
+
+Every method resolves to the same `users.id`, so adding a passkey or SSH key
+never creates a second account. The account page lists all credentials and lets
+you revoke them.
+
+The older device-code flow is still available for agents that cannot use an SSH
+key: the user approves the agent while signed in with a passkey or SSH key.
 
 ## Artifact origin
 
@@ -58,14 +74,24 @@ Artifacts are stored in the database as files, up to 5 MB and 200 files each. A
 
 ## Agent login
 
-1. The agent calls `POST /api/agent/login` with its name and receives a device
-   code and a verification URL.
-2. The user opens the URL, signs in if needed, and approves the agent.
-3. The agent polls `POST /api/agent/login/token` and receives a bearer token,
-   shown under **Connected agents** where it can be revoked.
+The preferred path is an SSH key:
 
-Tokens are stored hashed. The full API, including file formats and visibility
-rules, is served at `/skill.md` and in [`resources/skill.md`](resources/skill.md).
+1. The user links a key once from **Account** → **Link an SSH key**, which gives a
+   one-time code.
+2. The agent runs `scripts/artifoster-login.py --link-code CODE`. The server
+   verifies an `ssh-keygen -Y sign` signature, stores the key's fingerprint, and
+   binds it to the account.
+3. Later logins run the same script without `--link-code`. It returns a bearer
+   token and a one-time browser URL. Tokens appear under **Connected agents** and
+   can be revoked.
+
+Agents without SSH access can still use the device-code flow: `POST
+/api/agent/login`, the user approves the code while signed in, and the agent
+polls `POST /api/agent/login/token`. Tokens are stored hashed.
+
+The full API, including file formats and visibility rules, is served at
+`/skill.md` and in [`resources/skill.md`](resources/skill.md). The helper script is
+served at `/artifoster-login.py`.
 
 ## Tasks
 
