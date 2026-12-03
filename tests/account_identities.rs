@@ -109,6 +109,26 @@ async fn a_passkey_and_an_ssh_key_open_the_same_account(app: Application) -> lar
     Ok(())
 }
 
+#[laravel::test]
+async fn a_duplicate_email_is_rejected_without_a_server_error(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let other = User::factory().create().await?;
+    let email = other.email.clone().expect("the factory sets an email");
+
+    app.put("/account")
+        .acting_as(&user)
+        .json(json!({ "name": "Renamed", "email": email }))
+        .await
+        .assert_status(422)
+        .assert_json_path("errors.email.0", "That email is already in use.");
+
+    let stored = User::find(user.id).await?.expect("the user still exists");
+
+    assert_eq!(stored.email, user.email);
+
+    Ok(())
+}
+
 /// A discoverable authenticator knows its credential; SoftPasskey needs to be
 /// told which one to use even though the server sends no credential list.
 async fn discoverable_request(options: &serde_json::Value) -> RequestChallengeResponse {

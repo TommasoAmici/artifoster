@@ -1,6 +1,7 @@
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::time::ToSpan;
+use laravel::validation::invalid;
 use laravel::view::View;
 use serde::Serialize;
 
@@ -63,6 +64,18 @@ pub async fn update(
     Authenticated(mut user): Authenticated<User>,
     Valid(input): Valid<EditAccount>,
 ) -> laravel::Result<Redirect> {
+    if let Some(email) = input.email.as_deref() {
+        let taken = User::query()
+            .filter(User::email.eq(email))
+            .filter(User::id.ne(user.id))
+            .exists()
+            .await?;
+
+        if taken {
+            invalid!(email => "That email is already in use.");
+        }
+    }
+
     update!(user { ..input }).await?;
 
     Ok(redirect!(show).with("status", "Account updated."))
