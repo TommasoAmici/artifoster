@@ -177,6 +177,9 @@ def main() -> int:
 
     message = challenge["challenge"]
 
+    if not message.startswith(f"{namespace}|"):
+        return fail(f"Unexpected challenge format from {server}; refusing to sign.")
+
     try:
         signature = sign(key, namespace, message)
     except (OSError, subprocess.CalledProcessError) as error:
