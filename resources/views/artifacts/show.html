@@ -172,9 +172,20 @@
                             </div>
                             <p class="mt-1 truncate text-[11px] text-[#706f6c]">{{ version.entry_point }} · {{ version.created_at|for_humans }}</p>
                         </div>
-                        <a href="{{ version.open_url }}" target="_blank" rel="noopener" class="text-xs font-medium transition hover:text-[#8a4b2a]">
-                            Open ↗
-                        </a>
+                        <div class="flex items-center gap-4">
+                            <a href="{{ version.open_url }}" target="_blank" rel="noopener" class="text-xs font-medium transition hover:text-[#8a4b2a]">
+                                Open ↗
+                            </a>
+                            {% if not version.current %}
+                                <form method="POST" action="/artifacts/{{ artifact.slug }}/versions/{{ version.version }}">
+                                    {{ csrf_field() }}
+                                    <input type="hidden" name="_method" value="DELETE">
+                                    <button type="submit" class="text-xs font-medium text-[#8a4b2a] transition hover:text-[#6f3a1f]">
+                                        Delete
+                                    </button>
+                                </form>
+                            {% endif %}
+                        </div>
                     </li>
                 {% endfor %}
             </ul>

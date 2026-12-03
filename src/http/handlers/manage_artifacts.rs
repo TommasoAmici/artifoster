@@ -152,6 +152,29 @@ pub async fn destroy(
     Ok(redirect!(dashboard::show).with("status", "Artifact deleted."))
 }
 
+pub async fn destroy_version(
+    Authenticated(user): Authenticated<User>,
+    Params((slug, version)): Params<(String, i64)>,
+) -> laravel::Result<Redirect> {
+    let artifact = find_owned(&user, &slug).await?;
+
+    if version == artifact.version {
+        laravel::abort!(409, "The current version cannot be deleted.");
+    }
+
+    let Some(old) = ArtifactVersion::first_where(
+        ArtifactVersion::artifact_id.eq(artifact.id) & ArtifactVersion::version.eq(version),
+    )
+    .await?
+    else {
+        laravel::abort!(404);
+    };
+
+    old.delete().await?;
+
+    Ok(Redirect::to(artifact.console_path()).with("status", "Version deleted."))
+}
+
 pub(crate) async fn find_owned(user: &User, slug: &str) -> laravel::Result<Artifact> {
     let Some(artifact) = Artifact::first_where(Artifact::user_id.eq(user.id) & Artifact::slug.eq(slug)).await? else {
         laravel::abort!(404);

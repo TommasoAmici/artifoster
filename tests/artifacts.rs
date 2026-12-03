@@ -152,6 +152,51 @@ async fn public_versioned_responses_stay_immutable(app: Application) -> laravel:
 }
 
 #[laravel::test]
+async fn owners_can_delete_an_old_version(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let token = agent_token(&user).await?;
+
+    app.put("/api/artifacts/site")
+        .token(&token)
+        .json(page("first"))
+        .await
+        .assert_created();
+
+    app.put("/api/artifacts/site")
+        .token(&token)
+        .json(page("second"))
+        .await
+        .assert_ok();
+
+    let artifact = published(&user, "site").await?;
+    let first = artifact.version_path(1);
+    let second = artifact.version_path(2);
+
+    app.post("/artifacts/site/versions/1")
+        .acting_as(&user)
+        .form([("_method", "DELETE")])
+        .await
+        .assert_redirect_to("/artifacts/site");
+
+    app.assert_database_count("artifact_versions", 1).await;
+    app.assert_database_count("artifact_files", 2).await;
+
+    app.get(&first).await.assert_not_found();
+    app.get(&second).await.assert_ok().assert_see("second");
+    app.get(artifact.public_path()).await.assert_ok().assert_see("second");
+
+    app.post("/artifacts/site/versions/2")
+        .acting_as(&user)
+        .form([("_method", "DELETE")])
+        .await
+        .assert_conflict();
+
+    app.assert_database_count("artifact_versions", 1).await;
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn publishing_a_new_entry_point_keeps_the_old_version_whole(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let token = agent_token(&user).await?;
