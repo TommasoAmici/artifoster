@@ -147,54 +147,32 @@ served at `/artifoster-login.py`.
 | `mise run check` | Run everything CI runs |
 | `mise run fmt` | Format Rust and frontend code |
 
-## Deployment
+## Container image
 
-`mise run docker-build` builds a production image with the frontend assets and a
-release binary. It serves on port 8000, runs as an unprivileged user, and keeps
-its SQLite database and logs in the `/app/storage` volume:
+`mise run docker-build` builds the image locally. Every push to `main` also
+publishes it to GitHub Container Registry as
+`ghcr.io/<owner>/<repo>:<git sha>` and `:latest`; the publish uses only the
+repository's built-in token.
+
+The image serves on port 8000, runs as an unprivileged user, answers `/up`, and
+keeps its SQLite database in `/app/storage`:
 
 ```sh
-mise run docker-build
 docker run --detach --name artifoster --publish 8000:8000 \
-  --env-file .env.production \
+  --env-file .env \
   --volume artifoster-storage:/app/storage \
   --restart unless-stopped \
-  artifoster
+  ghcr.io/<owner>/<repo>:latest
 ```
 
-Put `APP_KEY`, `APP_URL`, and `ARTIFACTS_URL` in `.env.production` rather than on
-the command line so they stay out of shell history and the process list. Docker
-still records the container environment in `docker inspect`; use Docker secrets or
-restrict access to the Docker socket if that matters. Generate `APP_KEY` once and
-reuse it; a new key makes existing encrypted data unreadable. `APP_URL` and
-`ARTIFACTS_URL` must use different hosts in production, and passkeys require
-HTTPS. If you start the file from `.env.example`, change `APP_ENV` to
-`production`, set `APP_DEBUG=false`, and replace the local URLs.
-
-The image sets `APP_ENV=production`, `APP_DEBUG=false`, `SESSION_DRIVER=database`,
-and the SQLite defaults. Database sessions matter: the passkey login state can
-exceed the 4 KB browser cookie limit. If you put a reverse proxy in front of the
-container, set `TRUSTED_PROXIES` to the proxy's IPs or CIDRs (for example
-`TRUSTED_PROXIES=10.0.0.0/8`). Otherwise every request looks like it came from the
-proxy and the per-IP throttles collapse into one global bucket. Never use `*`
-unless the proxy overwrites `X-Forwarded-For` itself.
-
-The entrypoint applies pending migrations (`migrate --force`) before serving.
-When several replicas share a database, set `RUN_MIGRATIONS=false` and run
-migrations once per deploy instead. Run that migration before switching an
-existing deployment to the database session driver: the `sessions` table must
-exist, and existing cookie sessions are invalidated by the switch.
-
-```sh
-docker run --rm --env-file .env.production --volume artifoster-storage:/app/storage \
-  artifoster migrate --force
-```
-
-The image answers `/up` for health checks. Run queued jobs and the scheduler as
-separate containers with `artifoster queue:work` and `artifoster schedule:run`
-(once a minute). A shared PostgreSQL or MySQL database works by setting
-`DB_CONNECTION` and `DATABASE_URL`; build with the matching `laravel-rust`
-database feature as described under [Database](#database).
+Provide `APP_KEY`, `APP_URL` and `ARTIFACTS_URL` in the environment file;
+`APP_URL` and `ARTIFACTS_URL` must use different hosts in production, and passkeys
+require HTTPS. The entrypoint applies pending migrations before serving. Run
+`queue:work` and `schedule:work` for the queue and scheduler, and set
+`TRUSTED_PROXIES` when a reverse proxy sits in front of the container. A shared
+PostgreSQL or MySQL database works by setting `DB_CONNECTION` and `DATABASE_URL`;
+build with the matching `laravel-rust` database feature as described under
+[Database](#database).
 
 ## Database
 
