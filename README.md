@@ -55,12 +55,11 @@ Every method resolves to the same `users.id`, so adding a passkey or SSH key
 never creates a second account. The account page lists all credentials and lets
 you revoke them.
 
-Public sign-ups are open by default. Set `SIGNUPS_ENABLED=false` on a private
-instance to stop a passkey or an unlinked SSH key from creating an account after
-the first user exists. An instance with no users still allows one sign-up, so you
-can close sign-ups before creating the first account instead of turning them on
-and restarting. Existing passkeys and SSH keys keep signing in, and signed-in
-users can still add credentials.
+Public sign-ups are closed by default. An instance with no users still allows
+one sign-up, so you can create the first account with a passkey or an SSH key
+without changing any settings. After that, existing passkeys and SSH keys keep
+signing in, and signed-in users can still add credentials. Set
+`SIGNUPS_ENABLED=true` to let anyone create an account.
 
 The older device-code flow is still available for agents that cannot use an SSH
 key: the user approves the agent while signed in with a passkey or SSH key.

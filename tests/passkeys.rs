@@ -132,7 +132,7 @@ async fn a_signed_in_user_can_add_another_passkey(app: Application) -> laravel::
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = open_signups)]
 async fn a_registration_challenge_cannot_be_replayed(app: Application) {
     let mut authenticator = SoftPasskey::new(true);
 
@@ -240,6 +240,12 @@ fn closed_signups() -> Application {
         .create()
 }
 
+fn open_signups() -> Application {
+    app::testing::configure()
+        .with_envs([("SIGNUPS_ENABLED", "true")])
+        .create()
+}
+
 #[laravel::test(app = closed_signups)]
 async fn the_first_passkey_can_create_the_only_account_when_signups_are_closed(
     app: Application,
@@ -282,6 +288,33 @@ async fn the_first_passkey_can_create_the_only_account_when_signups_are_closed(
         .assert_ok()
         .assert_see("Sign-ups are closed.")
         .assert_dont_see("Create an account with a passkey");
+
+    Ok(())
+}
+
+#[laravel::test(app = open_signups)]
+async fn open_signups_allow_a_second_account(app: Application) -> laravel::Result<()> {
+    User::factory().create().await?;
+
+    let mut authenticator = SoftPasskey::new(true);
+    let options = app
+        .post("/webauthn/register/options")
+        .json(json!({ "name": "Second User" }))
+        .await;
+    options.assert_ok();
+
+    let creation = soft_creation(&options.json());
+    let credential = authenticator
+        .do_registration(origin(), creation)
+        .expect("the soft passkey registers");
+
+    app.post("/webauthn/register/verify")
+        .with_cookies_from(&options)
+        .json(serde_json::to_value(credential).unwrap())
+        .await
+        .assert_ok();
+
+    app.assert_database_count("users", 2).await;
 
     Ok(())
 }

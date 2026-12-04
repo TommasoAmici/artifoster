@@ -49,7 +49,7 @@ so they can open a signed-in session, and keep `token` for the API. The token is
 the same one used in the `Authorization: Bearer` header below.
 
 A brand-new SSH key can also create an account on its first login, unless the
-instance already has a user and the operator has closed sign-ups.
+instance already has a user and sign-ups are closed.
 
 The protocol is simple if the helper is unavailable: `POST /api/ssh/challenges`
 with `{"name":"...","public_key":"..."}`, sign `challenge` with
