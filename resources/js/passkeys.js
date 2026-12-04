@@ -104,12 +104,25 @@ async function postJson(url, body = {}) {
     return payload;
 }
 
+// A failed ceremony surfaces as a DOMException whose message is a generic
+// catch-all, so the name is the only signal a person can act on.
+const credentialErrors = {
+    NotAllowedError:
+        'The passkey request was dismissed or timed out. Approve the browser prompt with Touch ID, Windows Hello or a security key. Firefox cannot hand passkeys to password-manager extensions such as Bitwarden; Chrome and Safari can.',
+    InvalidStateError: 'That authenticator already stores this passkey.',
+    NotSupportedError: 'That authenticator cannot store a passkey. It has to be discoverable and verify the user.',
+    ConstraintError: 'That authenticator cannot satisfy the passkey requirements.',
+    SecurityError: 'The browser refused a passkey for this address. The configured passkey domain does not match it.',
+    AbortError: 'The passkey request was cancelled.',
+    UnknownError: 'The authenticator failed. Try again or use another device.',
+};
+
 function showError(target, error) {
     if (!target) {
         return;
     }
 
-    target.textContent = error.message ?? 'Something went wrong.';
+    target.textContent = credentialErrors[error?.name] ?? error?.message ?? 'Something went wrong.';
     target.classList.remove('hidden');
 }
 
