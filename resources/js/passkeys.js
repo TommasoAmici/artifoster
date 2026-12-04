@@ -25,11 +25,12 @@ function bufferToBase64url(value) {
 }
 
 function decodeCreationOptions(options) {
-    options.challenge = base64urlToBuffer(options.challenge);
-    options.user.id = base64urlToBuffer(options.user.id);
+    const publicKey = options.publicKey;
+    publicKey.challenge = base64urlToBuffer(publicKey.challenge);
+    publicKey.user.id = base64urlToBuffer(publicKey.user.id);
 
-    if (options.excludeCredentials) {
-        options.excludeCredentials = options.excludeCredentials.map((credential) => ({
+    if (publicKey.excludeCredentials) {
+        publicKey.excludeCredentials = publicKey.excludeCredentials.map((credential) => ({
             ...credential,
             id: base64urlToBuffer(credential.id),
         }));
@@ -39,10 +40,11 @@ function decodeCreationOptions(options) {
 }
 
 function decodeRequestOptions(options) {
-    options.challenge = base64urlToBuffer(options.challenge);
+    const publicKey = options.publicKey;
+    publicKey.challenge = base64urlToBuffer(publicKey.challenge);
 
-    if (options.allowCredentials) {
-        options.allowCredentials = options.allowCredentials.map((credential) => ({
+    if (publicKey.allowCredentials) {
+        publicKey.allowCredentials = publicKey.allowCredentials.map((credential) => ({
             ...credential,
             id: base64urlToBuffer(credential.id),
         }));
@@ -128,9 +130,7 @@ async function registerWithPasskey(name) {
     }
 
     const options = await postJson('/webauthn/register/options', { name });
-    const credential = await navigator.credentials.create({
-        publicKey: decodeCreationOptions(options),
-    });
+    const credential = await navigator.credentials.create(decodeCreationOptions(options));
 
     if (!credential) {
         throw new Error('The passkey was not created.');
@@ -146,9 +146,7 @@ async function addPasskey() {
     }
 
     const options = await postJson('/webauthn/passkeys/options');
-    const credential = await navigator.credentials.create({
-        publicKey: decodeCreationOptions(options),
-    });
+    const credential = await navigator.credentials.create(decodeCreationOptions(options));
 
     if (!credential) {
         throw new Error('The passkey was not created.');
@@ -164,9 +162,7 @@ async function loginWithPasskey() {
     }
 
     const options = await postJson('/webauthn/login/options');
-    const credential = await navigator.credentials.get({
-        publicKey: decodeRequestOptions(options),
-    });
+    const credential = await navigator.credentials.get(decodeRequestOptions(options));
 
     if (!credential) {
         throw new Error('The passkey was not used.');
