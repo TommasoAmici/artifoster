@@ -108,7 +108,7 @@ async function postJson(url, body = {}) {
 // catch-all, so the name is the only signal a person can act on.
 const credentialErrors = {
     NotAllowedError:
-        'The passkey request was dismissed or timed out. Approve the browser prompt with Touch ID, Windows Hello or a security key. Firefox cannot hand passkeys to password-manager extensions such as Bitwarden; Chrome and Safari can.',
+        'The passkey request was dismissed or timed out. Finish the prompt from whichever passkey provider answers it: the browser, the operating system, or a password manager such as Bitwarden, which opens its own window that has to be unlocked and confirmed first.',
     InvalidStateError: 'That authenticator already stores this passkey.',
     NotSupportedError: 'That authenticator cannot store a passkey. It has to be discoverable and verify the user.',
     ConstraintError: 'That authenticator cannot satisfy the passkey requirements.',
